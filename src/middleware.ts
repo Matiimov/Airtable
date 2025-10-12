@@ -1,28 +1,28 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { getToken } from "next-auth/jwt";
+import { auth } from "@/server/auth";
 
-export async function middleware(request: NextRequest) {
-  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
+export default auth((req) => {
+  const isLoggedIn = !!req.auth;
+  const pathname = req.nextUrl.pathname;
+  const isLoginPage = pathname.startsWith("/login");
 
-  if (!secret) {
-    return NextResponse.redirect(new URL("/login", request.url));
-  }
-
-  const token = await getToken({ req: request, secret });
-
-  if (!token) {
-    const loginUrl = new URL("/login", request.url);
+  if (!isLoggedIn && !isLoginPage) {
+    const loginUrl = new URL("/login", req.url);
     loginUrl.searchParams.set(
       "callbackUrl",
-      request.nextUrl.pathname + request.nextUrl.search,
+      req.nextUrl.pathname + req.nextUrl.search,
     );
     return NextResponse.redirect(loginUrl);
   }
 
+  if (isLoggedIn && isLoginPage) {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
+
   return NextResponse.next();
-}
+});
 
 export const config = {
-  matcher: ["/", "/base/:path*", "/table/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/auth).*)"],
 };
