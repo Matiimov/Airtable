@@ -51,6 +51,8 @@ if (!hasGoogleConfig) {
 }
 
 export const authConfig = {
+  trustHost: true,
+  secret: env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
   providers,
   adapter: PrismaAdapter(db),
   session: {
