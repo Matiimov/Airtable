@@ -53,13 +53,32 @@ if (!hasGoogleConfig) {
 export const authConfig = {
   providers,
   adapter: PrismaAdapter(db),
+  session: {
+    strategy: "jwt",
+  },
+  pages: {
+    signIn: "/login",
+  },
   callbacks: {
-    session: ({ session, user }) => ({
-      ...session,
-      user: {
-        ...session.user,
-        id: user.id,
-      },
-    }),
+    async session({ session, token }) {
+      if (session.user && token?.sub) {
+        session.user.id = token.sub;
+        if (typeof token.email === "string") {
+          session.user.email = token.email;
+        }
+        if (typeof token.picture === "string" && !session.user.image) {
+          session.user.image = token.picture;
+        }
+      }
+      return session;
+    },
+    async jwt({ token, user }) {
+      if (user) {
+        token.sub = user.id;
+        token.email = user.email;
+        token.picture = user.image;
+      }
+      return token;
+    },
   },
 } satisfies NextAuthConfig;
