@@ -3,8 +3,8 @@ import { cache } from "react";
 
 import { authConfig } from "./config";
 
-const { auth: uncachedAuth, handlers, signIn, signOut } = NextAuth(authConfig);
+const { auth: baseAuth, handlers, signIn, signOut } = NextAuth(authConfig);
 
-const auth = cache(uncachedAuth);
+const getCachedAuth = cache(baseAuth);
 
-export { auth, handlers, signIn, signOut };
+export { baseAuth as auth, getCachedAuth, handlers, signIn, signOut };

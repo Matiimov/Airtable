@@ -5,7 +5,7 @@ import { Geist } from "next/font/google";
 
 import { TRPCReactProvider } from "@/trpc/react";
 import { AppHeader } from "@/app/_components/app-header";
-import { auth } from "@/server/auth";
+import { getCachedAuth } from "@/server/auth";
 
 export const metadata: Metadata = {
   title: "Create T3 App",
@@ -21,7 +21,7 @@ const geist = Geist({
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const session = await auth();
+  const session = await getCachedAuth();
   return (
     <html lang="en" className={`${geist.variable}`}>
       <body className="min-h-screen bg-slate-100 text-slate-900">
