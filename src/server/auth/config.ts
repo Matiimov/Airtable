@@ -1,4 +1,5 @@
 import { PrismaAdapter } from "@auth/prisma-adapter";
+import { NextResponse } from "next/server";
 import { type DefaultSession, type NextAuthConfig } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 
@@ -63,6 +64,28 @@ export const authConfig = {
     signIn: "/login",
   },
   callbacks: {
+    authorized({ auth, request }) {
+      const isLoggedIn = !!auth?.user;
+      const isLoginPage = request.nextUrl.pathname.startsWith("/login");
+
+      if (isLoginPage) {
+        if (isLoggedIn) {
+          return NextResponse.redirect(new URL("/", request.nextUrl));
+        }
+        return true;
+      }
+
+      if (!isLoggedIn) {
+        const loginUrl = new URL("/login", request.nextUrl);
+        loginUrl.searchParams.set(
+          "callbackUrl",
+          request.nextUrl.pathname + request.nextUrl.search,
+        );
+        return NextResponse.redirect(loginUrl);
+      }
+
+      return true;
+    },
     async session({ session, token }) {
       if (session.user && token?.sub) {
         session.user.id = token.sub;
