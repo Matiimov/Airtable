@@ -11,6 +11,7 @@ export async function middleware(request: NextRequest) {
     : null;
 
   const { pathname, search } = request.nextUrl;
+  console.log("[middleware]", pathname, token ? "token" : "no-token");
 
   if (!token && !pathname.startsWith(LOGIN_PATH)) {
     const loginUrl = new URL(LOGIN_PATH, request.url);
