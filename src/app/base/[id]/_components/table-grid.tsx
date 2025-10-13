@@ -65,7 +65,7 @@ export function TableGrid({ tableId }: TableGridProps) {
       const generated = columns.map((column) => ({
         id: column.id,
         header: column.name,
-        cell: ({ row }) => {
+        cell: ({ row }: { row: { original: RowRecord } }) => {
           const value = row.original.data[column.id];
           const display =
             typeof value === "number" || typeof value === "string"
