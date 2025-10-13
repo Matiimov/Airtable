@@ -14,13 +14,45 @@ export const baseRouter = createTRPCRouter({
   create: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
-      const base = await ctx.db.base.create({
-        data: {
-          name: input.name,
-          userId: ctx.session.user.id,
-        },
+      return await ctx.db.$transaction(async (tx) => {
+        const base = await tx.base.create({
+          data: {
+            name: input.name,
+            userId: ctx.session.user.id,
+          },
+        });
+
+        const table = await tx.table.create({
+          data: {
+            name: "Table 1",
+            baseId: base.id,
+          },
+        });
+
+        const defaultColumns = [
+          { name: "Name", type: "text" as const },
+          { name: "Notes", type: "text" as const },
+          { name: "Assignee", type: "text" as const },
+          { name: "Status", type: "text" as const },
+          { name: "Attachments", type: "text" as const },
+        ];
+
+        await tx.column.createMany({
+          data: defaultColumns.map((column) => ({
+            ...column,
+            tableId: table.id,
+          })),
+        });
+
+        const emptyRows = Array.from({ length: 3 }).map(() => ({
+          tableId: table.id,
+          data: {},
+        }));
+
+        await tx.row.createMany({ data: emptyRows });
+
+        return base;
       });
-      return base;
     }),
 
   getById: protectedProcedure

@@ -11,21 +11,50 @@ type AppHeaderProps = {
 };
 
 export function AppHeader({ email, name }: AppHeaderProps) {
-  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const pathname = usePathname();
 
-  if (
-    !email ||
-    pathname === "/login" ||
-    pathname.startsWith("/base/")
-  ) {
+  if (!email || pathname === "/login" || pathname.startsWith("/base/")) {
     return null;
   }
+
+  const toggleSidebar = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("sidebar-toggle", { detail: { collapsed: next } }),
+      );
+    }
+  };
 
   return (
     <header className="border-b border-slate-200 bg-white/95 backdrop-blur">
       <div className="flex w-full items-center justify-between px-6 py-3">
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            className={`flex h-10 w-10 items-center justify-center rounded-full border transition hover:border-slate-300 hover:bg-slate-100 ${
+              collapsed ? "border-blue-500 bg-blue-50" : "border-transparent"
+            }`}
+            aria-label="Toggle navigation"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5 text-slate-700"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 7h16M4 12h16M4 17h16"
+              />
+            </svg>
+          </button>
           <Image
             src="/logo.png"
             alt="Airtable logo"

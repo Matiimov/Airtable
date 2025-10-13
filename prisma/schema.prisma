@@ -38,6 +38,9 @@ model Table {
   baseId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  columns   Column[]
+  rows      Row[]
+  views     View[]
 }
 
 model Post {
@@ -84,4 +87,38 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+model Column {
+  id        String     @id @default(cuid())
+  name      String
+  type      ColumnType
+  table     Table      @relation(fields: [tableId], references: [id])
+  tableId   String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+enum ColumnType {
+  text
+  number
+}
+
+model Row {
+  id        String   @id @default(cuid())
+  table     Table    @relation(fields: [tableId], references: [id])
+  tableId   String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model View {
+  id        String   @id @default(cuid())
+  name      String
+  table     Table    @relation(fields: [tableId], references: [id])
+  tableId   String
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

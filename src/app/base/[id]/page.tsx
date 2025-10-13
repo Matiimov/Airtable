@@ -4,19 +4,8 @@ import { useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 
+import { TableGrid } from "./_components/table-grid";
 import { api } from "@/trpc/react";
-
-const placeholderRows = [1, 2, 3];
-const columnHeaders = [
-  "#",
-  "Name",
-  "Notes",
-  "Assignee",
-  "Status",
-  "Attachments",
-  "Attachment Summary",
-  "+",
-];
 
 export default function BasePage() {
   const router = useRouter();
@@ -120,61 +109,15 @@ export default function BasePage() {
           ) : isError || !base ? (
             <p className="text-sm text-rose-500">
               Unable to load this base. It may have been removed or you may not
-            have access.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full border-separate border-spacing-0 rounded-2xl text-sm">
-              <thead>
-                <tr>
-                  {columnHeaders.map((header, index) => (
-                    <th
-                      key={header}
-                      className={`border border-slate-200 bg-slate-50 px-3 py-2 text-left font-semibold text-slate-600 ${
-                        index === 0
-                          ? "rounded-tl-2xl"
-                          : index === columnHeaders.length - 1
-                            ? "rounded-tr-2xl text-center"
-                            : ""
-                      }`}
-                    >
-                      {header}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {placeholderRows.map((rowNumber, index) => (
-                  <tr
-                    key={rowNumber}
-                    className={index % 2 === 0 ? "bg-white" : "bg-slate-50/70"}
-                  >
-                    <td className="border border-slate-200 px-3 py-2 text-slate-500">
-                      {rowNumber}
-                    </td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2"></td>
-                    <td className="border border-slate-200 px-3 py-2 text-center text-slate-300">
-                      +
-                    </td>
-                  </tr>
-                ))}
-                <tr className="bg-slate-50/70">
-                  <td
-                    className="border border-slate-200 px-3 py-3 text-center text-slate-400"
-                    colSpan={columnHeaders.length}
-                  >
-                    + Add new row
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
+              have access.
+            </p>
+          ) : base.tables.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              No tables yet. Create one to start adding columns and rows.
+            </p>
+          ) : (
+            <TableGrid tableId={base.tables[0]!.id} />
+          )}
         </div>
       </section>
     </main>

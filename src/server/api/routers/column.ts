@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+
+export const columnRouter = createTRPCRouter({
+  getByTableId: protectedProcedure
+    .input(z.object({ tableId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      return ctx.db.column.findMany({
+        where: { tableId: input.tableId },
+        orderBy: { createdAt: "asc" },
+      });
+    }),
+
+  create: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        name: z.string().min(1).optional(),
+        type: z.enum(["text", "number"]).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.column.create({
+        data: {
+          tableId: input.tableId,
+          name: input.name ?? `Column ${Date.now()}`,
+          type: input.type ?? "text",
+        },
+      });
+    }),
+});

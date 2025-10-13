@@ -1,5 +1,7 @@
 import { baseRouter } from "@/server/api/routers/base";
+import { columnRouter } from "@/server/api/routers/column";
 import { postRouter } from "@/server/api/routers/post";
+import { rowRouter } from "@/server/api/routers/row";
 import { tableRouter } from "@/server/api/routers/table";
 import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
 
@@ -12,6 +14,8 @@ export const appRouter = createTRPCRouter({
   post: postRouter,
   base: baseRouter,
   table: tableRouter,
+  column: columnRouter,
+  row: rowRouter,
 });
 
 // export type definition of API
