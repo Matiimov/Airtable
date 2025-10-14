@@ -594,7 +594,25 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
       return [rowNumberColumn, ...generated, addColumn];
     },
-    [cancelEditing, columnIds, columns, commitEditing, createColumn.isPending, editingCell?.columnId, editingCell?.rowId, editingValue, getAdjacentCell, handleAddColumn, startEditing],
+    [
+      cancelEditing,
+      columnIds,
+      columns,
+      commitEditing,
+      createColumn.isPending,
+      editingCell?.columnId,
+      editingCell?.rowId,
+      editingValue,
+      focusCell,
+      focusedCell?.columnId,
+      focusedCell?.rowId,
+      getAdjacentCell,
+      handleAddColumn,
+      moveFocus,
+      registerCellRef,
+      setFocusedCellState,
+      startEditing,
+    ],
   );
 
   const table = useReactTable({

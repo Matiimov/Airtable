@@ -1,8 +1,13 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+
+const isJsonObject = (
+  value: Prisma.JsonValue,
+): value is Prisma.JsonObject =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const rowRouter = createTRPCRouter({
   getByTableId: protectedProcedure
@@ -71,10 +76,9 @@ export const rowRouter = createTRPCRouter({
         });
       }
 
-      const currentData =
-        row.data && typeof row.data === "object" && !Array.isArray(row.data)
-          ? (row.data as Prisma.JsonObject)
-          : ({} as Prisma.JsonObject);
+      const currentData: Prisma.JsonObject = isJsonObject(row.data)
+        ? row.data
+        : {};
       const nextData: Prisma.JsonObject = { ...currentData };
 
       if (input.value === null) {
