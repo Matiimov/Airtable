@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import type { RouterOutputs } from "@/trpc/react";
 import { api } from "@/trpc/react";
 
 type NavItem = {
@@ -203,20 +204,79 @@ export default function Home() {
   const expanded = hovering ? true : !isCollapsed;
 
   const { data: bases, isLoading } = api.base.getAll.useQuery();
-  const {
-    mutateAsync: createBase,
-    isPending: isCreating,
-  } = api.base.create.useMutation({
-    onSuccess: async () => {
-      await utils.base.getAll.invalidate();
-    },
-  });
+  const { mutateAsync: createBase, isPending: isCreating } =
+    api.base.create.useMutation({
+      onSuccess: async () => {
+        await utils.base.getAll.invalidate();
+      },
+    });
 
   const handleCreateBase = async () => {
     const trimmed = baseName.trim();
     if (!trimmed) return;
     await createBase({ name: trimmed });
     setShowModal(false);
+  };
+
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+  type BaseListItem = RouterOutputs["base"]["getAll"][number];
+
+  const renderBaseCard = (base: BaseListItem) => {
+    const baseTitle = base.name?.trim() ? base.name : "Untitled Base";
+    const openedLabel = new Date(
+      base.updatedAt ?? base.createdAt,
+    ).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+
+    return (
+      <button
+        key={base.id}
+        type="button"
+        onClick={() => router.push(`/base/${base.id}`)}
+        className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md"
+      >
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-600 text-base font-semibold text-white">
+          {baseTitle.slice(0, 2).toUpperCase()}
+        </div>
+        <div className="flex flex-col">
+          <span className="text-base font-semibold text-slate-900">
+            {baseTitle}
+          </span>
+          <span className="text-xs text-slate-500">Opened {openedLabel}</span>
+        </div>
+      </button>
+    );
+  };
+
+  const renderBaseRow = (base: BaseListItem) => {
+    const baseTitle = base.name?.trim() ? base.name : "Untitled Base";
+    const openedLabel = new Date(
+      base.updatedAt ?? base.createdAt,
+    ).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+
+    return (
+      <button
+        key={base.id}
+        type="button"
+        onClick={() => router.push(`/base/${base.id}`)}
+        className="grid w-full grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 px-6 py-4 text-left transition hover:bg-slate-50"
+      >
+        <span className="flex items-center gap-3 text-sm text-slate-700">
+          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-600 text-sm font-semibold text-white">
+            {baseTitle.slice(0, 2).toUpperCase()}
+          </span>
+          <span className="font-medium text-slate-900">{baseTitle}</span>
+        </span>
+        <span className="text-sm text-slate-500">Opened {openedLabel}</span>
+        <span className="text-sm text-slate-400">My First Workspace</span>
+      </button>
+    );
   };
 
   const openCreateModal = () => {
@@ -279,54 +339,107 @@ export default function Home() {
             type="button"
             onClick={openCreateModal}
             className={`flex w-full items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white transition hover:bg-blue-700 ${
-              expanded ? "px-4 py-3" : "px-0 py-3"
+              expanded ? "px-4 py-[4px]" : "px-0 py-[4px]"
             }`}
           >
             <span className="text-3xl leading-none">+</span>
-            {expanded && <span className="ml-3 text-base font-semibold">Create</span>}
+            {expanded && (
+              <span className="ml-3 text-base font-semibold">Create</span>
+            )}
           </button>
         </div>
       </aside>
 
       <section className="flex-1 px-4 py-10 sm:px-8 lg:px-12">
-        <div className="mb-8 flex flex-col gap-4 rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-900/5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-slate-900">Home</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Manage your bases and jump back into your workspace.
-            </p>
-          </div>
-        </div>
+        <header className="mb-6">
+          <h1 className="text-2xl font-semibold text-slate-900">Home</h1>
+        </header>
 
-        <div className="rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-900/5">
-          {isLoading ? (
-            <p className="text-sm text-slate-500">Loading your bases…</p>
-          ) : !bases || bases.length === 0 ? (
-            <p className="text-sm text-slate-500">No bases yet.</p>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {bases.map((base) => (
-                <button
-                  key={base.id}
-                  type="button"
-                  onClick={() => router.push(`/base/${base.id}`)}
-                  className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-slate-300 hover:shadow-md"
+        <div className="space-y-8">
+          <div>
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                className="flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-slate-800"
+              >
+                <span>Opened anytime</span>
+                <svg
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
                 >
-                  <span className="text-base font-semibold text-slate-900">
-                    {base.name}
-                  </span>
-                  <span className="mt-2 text-xs text-slate-500">
-                    Created{" "}
-                    {new Date(base.createdAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
+                  <path d="M6 8l4 4 4-4" />
+                </svg>
+              </button>
+              <div className="flex items-center gap-2 text-slate-400">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                    viewMode === "list"
+                      ? "border-slate-300 bg-white text-slate-700"
+                      : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                  }`}
+                  aria-label="List view"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                  >
+                    <path d="M4 6h12M4 10h12M4 14h12" />
+                  </svg>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setViewMode("grid")}
+                  className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+                    viewMode === "grid"
+                      ? "border-slate-300 bg-white text-slate-700"
+                      : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                  }`}
+                  aria-label="Grid view"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                  >
+                    <path d="M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z" />
+                  </svg>
+                </button>
+              </div>
             </div>
-          )}
+
+            <div className="mt-4">
+              {isLoading ? (
+                <p className="text-sm text-slate-500">Loading your bases…</p>
+              ) : !bases || bases.length === 0 ? (
+                <p className="text-sm text-slate-500">No bases yet.</p>
+              ) : viewMode === "grid" ? (
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {bases.map((base) => renderBaseCard(base))}
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 px-6 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                    <span>Name</span>
+                    <span>Last opened</span>
+                    <span>Workspace</span>
+                  </div>
+                  <div className="divide-y divide-slate-200">
+                    {bases.map((base) => renderBaseRow(base))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -352,7 +465,7 @@ export default function Home() {
                 <input
                   value={baseName}
                   onChange={(event) => setBaseName(event.target.value)}
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-200"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:ring-2 focus:ring-slate-200 focus:outline-none"
                   placeholder="Untitled Base"
                   autoFocus
                 />

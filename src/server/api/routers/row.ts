@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -32,7 +33,63 @@ export const rowRouter = createTRPCRouter({
         value: z.union([z.string(), z.number()]).nullable(),
       }),
     )
-    .mutation(() => {
-      throw new TRPCError({ code: "NOT_IMPLEMENTED" });
+    .mutation(async ({ ctx, input }) => {
+      const row = await ctx.db.row.findUnique({
+        where: { id: input.rowId },
+        select: {
+          id: true,
+          data: true,
+          tableId: true,
+          table: {
+            select: {
+              base: {
+                select: {
+                  userId: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!row || row.table.base.userId !== ctx.session.user.id) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Row not found" });
+      }
+
+      const column = await ctx.db.column.findUnique({
+        where: { id: input.columnId },
+        select: {
+          id: true,
+          tableId: true,
+        },
+      });
+
+      if (!column || column.tableId !== row.tableId) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Column does not belong to this table",
+        });
+      }
+
+      const currentData =
+        row.data && typeof row.data === "object" && !Array.isArray(row.data)
+          ? (row.data as Prisma.JsonObject)
+          : ({} as Prisma.JsonObject);
+      const nextData: Prisma.JsonObject = { ...currentData };
+
+      if (input.value === null) {
+        delete nextData[input.columnId];
+      } else {
+        nextData[input.columnId] = input.value;
+      }
+
+      const updatedRow = await ctx.db.row.update({
+        where: { id: input.rowId },
+        data: {
+          data: nextData,
+        },
+      });
+
+      return updatedRow;
     }),
 });
