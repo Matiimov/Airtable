@@ -316,7 +316,7 @@ export default function BasePage() {
                 <path d="M6 8l4 4 4-4" />
               </svg>
             </button>
-            {process.env.NODE_ENV === "development" && base?.tables?.[0] ? (
+            {base?.tables?.[0] ? (
               <button
                 type="button"
                 onClick={() => void handleGenerateRows()}
