@@ -315,7 +315,6 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
         return;
       }
 
-      const previousData = { ...currentRow.data };
       const previousRawValue = currentRow.data[columnId];
       const previousValue =
         typeof previousRawValue === "number" || typeof previousRawValue === "string"
@@ -373,8 +372,8 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             items: page.items.map((item) => {
               if (item.id !== rowId) return item;
               const currentJson =
-                (item.data as Record<string, unknown>) ?? {};
-              const nextJson: Record<string, unknown> = { ...currentJson };
+                (item.data as Prisma.JsonObject | null) ?? {};
+              const nextJson: Prisma.JsonObject = { ...currentJson };
               if (valueToPersist === null) {
                 delete nextJson[columnId];
               } else {
@@ -382,7 +381,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
               }
               return {
                 ...item,
-                data: nextJson as Prisma.JsonValue,
+                data: nextJson,
               };
             }),
           })),
@@ -406,14 +405,15 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                   ...data,
                   pages: data.pages.map((page) => ({
                     ...page,
-                    items: page.items.map((item) =>
-                      item.id === updatedRow.id
-                        ? {
-                            ...item,
-                            data: updatedRow.data as Prisma.JsonValue,
-                          }
-                        : item,
-                    ),
+                    items: page.items.map((item) => {
+                      if (item.id !== updatedRow.id) return item;
+                      const normalizedData =
+                        (updatedRow.data as Prisma.JsonObject | null) ?? {};
+                      return {
+                        ...item,
+                        data: normalizedData,
+                      };
+                    }),
                   })),
                 };
               },
