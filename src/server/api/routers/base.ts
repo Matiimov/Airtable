@@ -15,6 +15,21 @@ export const baseRouter = createTRPCRouter({
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.db.$transaction(async (tx) => {
+        await tx.user.upsert({
+          where: { id: ctx.session.user.id },
+          update: {
+            name: ctx.session.user.name ?? undefined,
+            email: ctx.session.user.email ?? undefined,
+            image: ctx.session.user.image ?? undefined,
+          },
+          create: {
+            id: ctx.session.user.id,
+            name: ctx.session.user.name ?? null,
+            email: ctx.session.user.email,
+            image: ctx.session.user.image ?? null,
+          },
+        });
+
         const base = await tx.base.create({
           data: {
             name: input.name,
