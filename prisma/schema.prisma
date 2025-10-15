@@ -13,8 +13,8 @@ model User {
   email         String?   @unique
   image         String?
   emailVerified DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
   accounts      Account[]
   posts         Post[]
   sessions      Session[]
@@ -111,6 +111,8 @@ model Row {
   data      Json
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([tableId, createdAt])
 }
 
 model View {

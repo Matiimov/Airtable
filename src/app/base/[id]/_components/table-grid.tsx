@@ -1,21 +1,16 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
   type ColumnDef,
   useReactTable,
 } from "@tanstack/react-table";
+import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 
 import { api } from "@/trpc/react";
+import type { Prisma } from "@prisma/client";
 
 export type SavingStatus = "idle" | "saving" | "saved";
 
@@ -31,10 +26,18 @@ type RowRecord = {
 
 export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const utils = api.useUtils();
-  const updateCell = api.row.updateCell.useMutation();
   const pendingCellsRef = useRef<Set<string>>(new Set());
   const [, forcePendingUpdate] = useReducer((value: number) => value + 1, 0);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
+    null,
+  );
+  const queryInput = useMemo(
+    () => ({ tableId, limit: 1_000 as const }),
+    [tableId],
+  );
+  const updateCell = api.row.updateCell.useMutation();
 
   const {
     data: columns = [],
@@ -42,11 +45,27 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   } = api.column.getByTableId.useQuery({ tableId });
 
   const {
-    data: rowsData,
+    data: rowsPages,
     isLoading: rowsLoading,
-  } = api.row.getByTableId.useQuery({ tableId });
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = api.row.getByTableIdInfinite.useInfiniteQuery(queryInput, {
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
 
-  const [localRows, setLocalRows] = useState<RowRecord[]>([]);
+  const rowsData = useMemo(
+    () =>
+      rowsPages?.pages.flatMap((page) =>
+        page.items.map((row) => ({
+          id: row.id,
+          data: (row.data as Record<string, unknown>) ?? {},
+        })),
+      ) ?? [],
+    [rowsPages?.pages],
+  );
+
+  const gridRows = rowsData;
   const [editingCell, setEditingCell] = useState<
     { rowId: string; columnId: string } | null
   >(null);
@@ -54,6 +73,8 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const [focusedCell, setFocusedCell] = useState<
     { rowId: string; columnId: string } | null
   >(null);
+
+  const columnIds = useMemo(() => columns.map((column) => column.id), [columns]);
 
   const setFocusedCellState = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
@@ -85,6 +106,10 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
     (cell: { rowId: string; columnId: string } | null) => {
       if (!cell) return;
       setFocusedCellState(cell);
+      const rowIndex = gridRows.findIndex((row) => row.id === cell.rowId);
+      if (rowIndex !== -1) {
+        rowVirtualizerRef.current?.scrollToIndex(rowIndex, { align: "auto" });
+      }
       const key = `${cell.rowId}:${cell.columnId}`;
       const node = cellRefs.current.get(key);
       if (node) {
@@ -92,28 +117,30 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
           const latestNode = cellRefs.current.get(key);
           latestNode?.focus();
         });
+      } else {
+        requestAnimationFrame(() => {
+          const latestNode = cellRefs.current.get(key);
+          if (latestNode) {
+            latestNode.focus();
+          } else {
+            setTimeout(() => {
+              const fallbackNode = cellRefs.current.get(key);
+              fallbackNode?.focus();
+            }, 16);
+          }
+        });
       }
     },
-    [setFocusedCellState],
+    [gridRows, setFocusedCellState],
   );
 
-  const columnIds = useMemo(() => columns.map((column) => column.id), [columns]);
-
   useEffect(() => {
-    setLocalRows([]);
     setEditingCell(null);
     setEditingValue("");
     setFocusedCellState(null);
   }, [tableId, setFocusedCellState]);
 
   useEffect(() => {
-    if (!rowsData) return;
-
-    const mapped = rowsData.map((row) => ({
-      id: row.id,
-      data: (row.data as Record<string, unknown>) ?? {},
-    }));
-    setLocalRows(mapped);
     setEditingCell(null);
     setEditingValue("");
 
@@ -124,13 +151,13 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
     let nextFocus: { rowId: string; columnId: string } | null = null;
     setFocusedCell((current) => {
-      if (mapped.length === 0) {
+      if (rowsData.length === 0) {
         nextFocus = null;
         return null;
       }
 
       const rowStillExists = current
-        ? mapped.some((row) => row.id === current.rowId)
+        ? rowsData.some((row) => row.id === current.rowId)
         : false;
       const columnStillExists = current
         ? columnIds.includes(current.columnId)
@@ -141,7 +168,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
         return current;
       }
 
-      const fallback = { rowId: mapped[0]!.id, columnId: columnIds[0]! };
+      const fallback = { rowId: rowsData[0]!.id, columnId: columnIds[0]! };
       nextFocus = fallback;
       return fallback;
     });
@@ -157,7 +184,9 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   }, [columnIds, rowsData, setFocusedCellState]);
 
   const createRow = api.row.createEmptyRow.useMutation({
-    onSuccess: () => utils.row.getByTableId.invalidate({ tableId }),
+    onSuccess: async () => {
+      await utils.row.getByTableIdInfinite.invalidate(queryInput);
+    },
   });
 
   const createColumn = api.column.create.useMutation({
@@ -192,33 +221,33 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const getCellCoordinates = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
       if (!cell) return null;
-      const rowIndex = localRows.findIndex((row) => row.id === cell.rowId);
+      const rowIndex = gridRows.findIndex((row) => row.id === cell.rowId);
       const colIndex = columnIds.indexOf(cell.columnId);
       if (rowIndex === -1 || colIndex === -1) {
         return null;
       }
       return { rowIndex, colIndex };
     },
-    [columnIds, localRows],
+    [columnIds, gridRows],
   );
 
   const focusCellByPosition = useCallback(
     (rowIndex: number, colIndex: number) => {
       if (
         rowIndex < 0 ||
-        rowIndex >= localRows.length ||
+        rowIndex >= gridRows.length ||
         colIndex < 0 ||
         colIndex >= columnIds.length
       ) {
         return;
       }
       const target = {
-        rowId: localRows[rowIndex]!.id,
+        rowId: gridRows[rowIndex]!.id,
         columnId: columnIds[colIndex]!,
       };
       focusCell(target);
     },
-    [columnIds, focusCell, localRows],
+    [columnIds, focusCell, gridRows],
   );
 
   const moveFocus = useCallback(
@@ -251,7 +280,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
   const startEditing = useCallback(
     (rowId: string, columnId: string) => {
-      const row = localRows.find((item) => item.id === rowId);
+      const row = gridRows.find((item) => item.id === rowId);
       const rawValue = row?.data[columnId];
       const initialValue =
         typeof rawValue === "number" || typeof rawValue === "string"
@@ -261,7 +290,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
       setEditingCell({ rowId, columnId });
       setEditingValue(initialValue);
     },
-    [localRows, setFocusedCellState],
+    [gridRows, setFocusedCellState],
   );
 
   const cancelEditing = useCallback(() => {
@@ -278,7 +307,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
       const { rowId, columnId } = editingCell;
       const currentCell = { rowId, columnId };
-      const currentRows = localRows;
+      const currentRows = gridRows;
       const currentRow = currentRows.find((row) => row.id === rowId);
       if (!currentRow) {
         setEditingCell(null);
@@ -331,28 +360,63 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
         return;
       }
 
-      setLocalRows(updatedRows);
+      const valueToPersist = editingValue.length === 0 ? null : editingValue;
+
+      const previousInfinite =
+        utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
+      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (data) => {
+        if (!data) return data;
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) => {
+              if (item.id !== rowId) return item;
+              const currentJson =
+                (item.data as Record<string, unknown>) ?? {};
+              const nextJson: Record<string, unknown> = { ...currentJson };
+              if (valueToPersist === null) {
+                delete nextJson[columnId];
+              } else {
+                nextJson[columnId] = valueToPersist;
+              }
+              return {
+                ...item,
+                data: nextJson as Prisma.JsonValue,
+              };
+            }),
+          })),
+        };
+      });
 
       const pendingKey = `${rowId}:${columnId}`;
       markCellPending(pendingKey);
       onSavingStateChange?.("saving");
-
-      const valueToPersist = editingValue.length === 0 ? null : editingValue;
 
       updateCell.mutate(
         { rowId, columnId, value: valueToPersist },
         {
           onSuccess: (updatedRow) => {
             const remaining = clearCellPending(pendingKey);
-            setLocalRows((prevRows) =>
-              prevRows.map((row) =>
-                row.id === updatedRow.id
-                  ? {
-                      ...row,
-                      data: (updatedRow.data as Record<string, unknown>) ?? {},
-                    }
-                  : row,
-              ),
+            utils.row.getByTableIdInfinite.setInfiniteData(
+              queryInput,
+              (data) => {
+                if (!data) return data;
+                return {
+                  ...data,
+                  pages: data.pages.map((page) => ({
+                    ...page,
+                    items: page.items.map((item) =>
+                      item.id === updatedRow.id
+                        ? {
+                            ...item,
+                            data: updatedRow.data as Prisma.JsonValue,
+                          }
+                        : item,
+                    ),
+                  })),
+                };
+              },
             );
             if (remaining === 0) {
               onSavingStateChange?.("saved");
@@ -360,21 +424,18 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
           },
           onError: () => {
             const remaining = clearCellPending(pendingKey);
-            setLocalRows((prevRows) =>
-              prevRows.map((row) =>
-                row.id === rowId
-                  ? {
-                      ...row,
-                      data: previousData,
-                    }
-                  : row,
-              ),
+            utils.row.getByTableIdInfinite.setInfiniteData(
+              queryInput,
+              () => previousInfinite,
             );
             if (remaining === 0) {
               onSavingStateChange?.("idle");
             } else {
               onSavingStateChange?.("saving");
             }
+          },
+          onSettled: () => {
+            void utils.row.getByTableIdInfinite.invalidate(queryInput);
           },
         },
       );
@@ -384,18 +445,20 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
       editingCell,
       editingValue,
       focusCell,
-      localRows,
+      gridRows,
       markCellPending,
       onSavingStateChange,
       setFocusedCellState,
+      queryInput,
       updateCell,
+      utils,
     ],
   );
 
   const getAdjacentCell = useCallback(
     (direction: "next" | "prev") => {
       if (!editingCell) return null;
-      const rowIds = localRows.map((row) => row.id);
+      const rowIds = gridRows.map((row) => row.id);
       const colIds = columnIds;
       const rowIndex = rowIds.indexOf(editingCell.rowId);
       const colIndex = colIds.indexOf(editingCell.columnId);
@@ -432,7 +495,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
       }
       return null;
     },
-    [columnIds, editingCell, localRows],
+    [columnIds, editingCell, gridRows],
   );
 
   const columnDefs = useMemo<ColumnDef<RowRecord>[]>(
@@ -616,10 +679,46 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   );
 
   const table = useReactTable({
-    data: localRows,
+    data: gridRows,
     columns: columnDefs,
     getCoreRowModel: getCoreRowModel(),
   });
+
+  const tableRows = table.getRowModel().rows;
+
+  const rowVirtualizer = useVirtualizer<HTMLDivElement, Element>({
+    count: tableRows.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 48,
+    overscan: 10,
+  });
+
+  rowVirtualizerRef.current = rowVirtualizer;
+
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const paddingTop = virtualItems.length > 0 ? virtualItems[0]!.start : 0;
+  const paddingBottom = Math.max(
+    0,
+    rowVirtualizer.getTotalSize() -
+      (virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.end : 0),
+  );
+
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    if (tableRows.length === 0) return;
+    const lastItem = virtualItems[virtualItems.length - 1];
+    if (!lastItem) return;
+    const fetchThreshold = Math.max(0, Math.floor(tableRows.length * 0.65));
+    if (lastItem.index >= fetchThreshold) {
+      void fetchNextPage();
+    }
+  }, [
+    virtualItems,
+    tableRows.length,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  ]);
 
   if (columnsLoading || rowsLoading) {
     return (
@@ -645,12 +744,19 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
   return (
     <div className="-mx-6 overflow-x-auto px-6">
-      <table className="w-full border border-slate-200 bg-white text-sm text-slate-800">
-          <thead>
+      <div
+        ref={scrollContainerRef}
+        className="max-h-[calc(100vh-260px)] overflow-y-auto"
+      >
+        <table className="w-full border border-slate-200 bg-white text-sm text-slate-800">
+          <thead className="sticky top-0 z-10 bg-white">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id} className="border-b border-slate-200">
                 {headerGroup.headers.map((header) => (
-                  <th key={header.id} className="min-w-[80px] border-r border-slate-200 last:border-r-0 bg-white py-2">
+                  <th
+                    key={header.id}
+                    className="min-w-[80px] border-r border-slate-200 bg-white py-2 last:border-r-0"
+                  >
                     {flexRender(
                       header.column.columnDef.header,
                       header.getContext(),
@@ -661,18 +767,43 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             ))}
           </thead>
           <tbody>
-            {table.getRowModel().rows.map((row) => (
-              <tr key={row.id}>
-                {row.getVisibleCells().map((cell) => (
-                  <td
-                    key={cell.id}
-                    className="border-t border-r border-slate-200 px-1 last:border-r-0"
-                  >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
+            {paddingTop > 0 ? (
+              <tr>
+                <td
+                  colSpan={visibleColumns.length}
+                  style={{ height: paddingTop }}
+                  className="border-none p-0"
+                />
               </tr>
-            ))}
+            ) : null}
+
+            {virtualItems.map((virtualRow) => {
+              const row = tableRows[virtualRow.index];
+              if (!row) return null;
+              return (
+                <tr key={row.id} data-index={virtualRow.index}>
+                  {row.getVisibleCells().map((cell) => (
+                    <td
+                      key={cell.id}
+                      className="border-t border-r border-slate-200 px-1 last:border-r-0"
+                    >
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+
+            {paddingBottom > 0 ? (
+              <tr>
+                <td
+                  colSpan={visibleColumns.length}
+                  style={{ height: paddingBottom }}
+                  className="border-none p-0"
+                />
+              </tr>
+            ) : null}
+
             <tr>
               {visibleColumns.map((column, index) => (
                 <td
@@ -695,8 +826,22 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                 </td>
               ))}
             </tr>
+
+            <tr>
+              <td
+                colSpan={visibleColumns.length}
+                className="border-t border-slate-200 bg-white py-3 text-center text-xs text-slate-400"
+              >
+                {isFetchingNextPage
+                  ? "Loading more rows…"
+                  : hasNextPage
+                    ? "Scroll to load more rows"
+                    : "No more rows"}
+              </td>
+            </tr>
           </tbody>
-      </table>
+        </table>
+      </div>
     </div>
   );
 }

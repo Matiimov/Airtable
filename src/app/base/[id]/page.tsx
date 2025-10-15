@@ -9,6 +9,7 @@ import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { api } from "@/trpc/react";
 
 export default function BasePage() {
+  const utils = api.useUtils();
   const params = useParams();
   const rawId = params?.id;
   const baseId = useMemo(
@@ -36,6 +37,19 @@ export default function BasePage() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [savingStatus, setSavingStatus] = useState<SavingStatus>("idle");
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const generateBulk = api.row.generateBulk.useMutation({
+    onSuccess: async (result, variables) => {
+      await utils.row.getByTableIdInfinite.invalidate({
+        tableId: variables.tableId,
+      });
+      console.info(
+        `Generated ${result.created.toLocaleString()} rows for testing.`,
+      );
+    },
+    onError: (error) => {
+      console.error(error);
+    },
+  });
 
   const handleSavingStateChange = useCallback((status: SavingStatus) => {
     setSavingStatus((current) => (current === status ? current : status));
@@ -63,6 +77,16 @@ export default function BasePage() {
       }
     };
   }, []);
+
+  const handleGenerateRows = useCallback(async () => {
+    const tableId = base?.tables?.[0]?.id;
+    if (!tableId || generateBulk.isPending) return;
+    try {
+      await generateBulk.mutateAsync({ tableId });
+    } catch {
+      // handled in onError
+    }
+  }, [base?.tables, generateBulk]);
 
   return (
     <main className="flex min-h-screen bg-[#f5f7fb]">
@@ -292,6 +316,43 @@ export default function BasePage() {
                 <path d="M6 8l4 4 4-4" />
               </svg>
             </button>
+            {process.env.NODE_ENV === "development" && base?.tables?.[0] ? (
+              <button
+                type="button"
+                onClick={() => void handleGenerateRows()}
+                disabled={generateBulk.isPending}
+                className="flex items-center gap-2 rounded-lg border border-transparent bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 transition hover:border-blue-100 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {generateBulk.isPending ? (
+                  <>
+                    <svg
+                      viewBox="0 0 16 16"
+                      className="h-3.5 w-3.5 animate-spin"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    >
+                      <circle cx="8" cy="8" r="6" className="opacity-20" />
+                      <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
+                    </svg>
+                    <span>Seeding rows…</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M4 10h12M10 4v12" />
+                    </svg>
+                    <span>Generate 100k rows</span>
+                  </>
+                )}
+              </button>
+            ) : null}
             {[
               {
                 label: "Hide fields",

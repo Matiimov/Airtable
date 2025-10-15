@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { faker } from "@faker-js/faker";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -19,6 +20,41 @@ export const rowRouter = createTRPCRouter({
       });
     }),
 
+  getByTableIdInfinite: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        cursor: z.string().cuid().optional(),
+        limit: z.number().int().min(1).max(5_000).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const limit = input.limit ?? 1_000;
+
+      const rows = await ctx.db.row.findMany({
+        where: { tableId: input.tableId },
+        orderBy: { createdAt: "asc" },
+        take: limit + 1,
+        ...(input.cursor
+          ? {
+              cursor: { id: input.cursor },
+              skip: 1,
+            }
+          : {}),
+      });
+
+      let nextCursor: string | undefined;
+      if (rows.length > limit) {
+        const nextItem = rows.pop();
+        nextCursor = nextItem?.id;
+      }
+
+      return {
+        items: rows,
+        nextCursor,
+      };
+    }),
+
   createEmptyRow: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -28,6 +64,64 @@ export const rowRouter = createTRPCRouter({
           data: {},
         },
       });
+    }),
+
+  generateBulk: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        rowCount: z.number().int().min(1).max(100_000).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const table = await ctx.db.table.findFirst({
+        where: {
+          id: input.tableId,
+          base: {
+            userId: ctx.session.user.id,
+          },
+        },
+        include: {
+          columns: true,
+        },
+      });
+
+      if (!table) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
+      }
+
+      const rowCount = input.rowCount ?? 100_000;
+      if (table.columns.length === 0) {
+        return { created: 0 };
+      }
+
+      const batchSize = 1_000;
+      let created = 0;
+
+      for (let offset = 0; offset < rowCount; offset += batchSize) {
+        const size = Math.min(batchSize, rowCount - offset);
+        const batch = Array.from({ length: size }).map(() => {
+          const data: Record<string, Prisma.InputJsonValue> = {};
+          for (const column of table.columns) {
+            if (column.type === "number") {
+              data[column.id] = faker.number.int({ min: 0, max: 10_000 });
+            } else {
+              data[column.id] = faker.lorem.words(3);
+            }
+          }
+          return {
+            tableId: table.id,
+            data,
+          };
+        });
+
+        const result = await ctx.db.row.createMany({
+          data: batch,
+        });
+        created += result.count;
+      }
+
+      return { created };
     }),
 
   updateCell: protectedProcedure
