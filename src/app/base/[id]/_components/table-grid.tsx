@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -32,6 +39,15 @@ type RowRecord = {
   id: string;
   data: Record<string, unknown>;
 };
+
+function ColumnTypeIcon({ type }: { type: "text" | "number" }) {
+  const label = type === "number" ? "#" : "A";
+  return (
+    <span className="flex h-5 w-5 items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-500">
+      {label}
+    </span>
+  );
+}
 
 export function TableGrid({
   tableId,
@@ -68,25 +84,29 @@ export function TableGrid({
   );
   const updateCell = api.row.updateCell.useMutation();
 
-  const {
-    data: columns = [],
-    isLoading: columnsLoading,
-  } = api.column.getByTableId.useQuery({ tableId });
+  const { data: columns = [], isLoading: columnsLoading } =
+    api.column.getByTableId.useQuery({ tableId });
 
-  const defaultQuery = api.row.getByTableIdInfinite.useInfiniteQuery(queryInput, {
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    enabled: !isSearching,
-  });
+  const defaultQuery = api.row.getByTableIdInfinite.useInfiniteQuery(
+    queryInput,
+    {
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      enabled: !isSearching,
+    },
+  );
 
   const searchQuery = api.row.searchRows.useInfiniteQuery(
-    searchQueryInput ?? { tableId, query: trimmedSearch, limit: 1_000 as const },
+    searchQueryInput ?? {
+      tableId,
+      query: trimmedSearch,
+      limit: 1_000 as const,
+    },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       enabled: isSearching && Boolean(searchQueryInput),
     },
   );
 
-  const rowsPages = defaultQuery.data?.pages ?? [];
   const rowsLoading = defaultQuery.isLoading;
   const hasNextPage = defaultQuery.hasNextPage;
   const fetchNextPage = defaultQuery.fetchNextPage;
@@ -94,17 +114,20 @@ export function TableGrid({
 
   const rowsData = useMemo(
     () =>
-      rowsPages.flatMap((page) =>
+      (defaultQuery.data?.pages ?? []).flatMap((page) =>
         page.items.map((row) => ({
           id: row.id,
           data: (row.data as Record<string, unknown>) ?? {},
         })),
       ),
-    [rowsPages],
+    [defaultQuery.data],
   );
 
   const gridRows = rowsData;
-  const columnIds = useMemo(() => columns.map((column) => column.id), [columns]);
+  const columnIds = useMemo(
+    () => columns.map((column) => column.id),
+    [columns],
+  );
   const normalizedSearchTerm = trimmedSearch.toLowerCase();
 
   const matchCells = useMemo(() => {
@@ -144,13 +167,37 @@ export function TableGrid({
     });
     return byRow;
   }, [matchCells]);
-  const [editingCell, setEditingCell] = useState<
-    { rowId: string; columnId: string } | null
-  >(null);
+  const [editingCell, setEditingCell] = useState<{
+    rowId: string;
+    columnId: string;
+  } | null>(null);
   const [editingValue, setEditingValue] = useState("");
-  const [focusedCell, setFocusedCell] = useState<
-    { rowId: string; columnId: string } | null
-  >(null);
+  const [focusedCell, setFocusedCell] = useState<{
+    rowId: string;
+    columnId: string;
+  } | null>(null);
+  const addColumnInputRef = useRef<HTMLInputElement | null>(null);
+  const editColumnInputRef = useRef<HTMLInputElement | null>(null);
+  const [addColumnPopover, setAddColumnPopover] = useState<{
+    anchor: { top: number; left: number; width: number };
+  } | null>(null);
+  const [newColumnType, setNewColumnType] = useState<"text" | "number">("text");
+  const [newColumnName, setNewColumnName] = useState("");
+  const [selectedColumnId, setSelectedColumnId] = useState<string | null>(null);
+  type ColumnEditorState = {
+    id: string;
+    name: string;
+    type: "text" | "number";
+    anchor: { top: number; left: number; width: number };
+  };
+
+  const [columnEditor, setColumnEditor] = useState<ColumnEditorState | null>(
+    null,
+  );
+  const [editColumnName, setEditColumnName] = useState("");
+  const [editColumnType, setEditColumnType] = useState<"text" | "number">(
+    "text",
+  );
 
   const setFocusedCellState = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
@@ -170,13 +217,16 @@ export function TableGrid({
     [],
   );
 
-  const registerCellRef = useCallback((key: string, node: HTMLElement | null) => {
-    if (node) {
-      cellRefs.current.set(key, node);
-    } else {
-      cellRefs.current.delete(key);
-    }
-  }, []);
+  const registerCellRef = useCallback(
+    (key: string, node: HTMLElement | null) => {
+      if (node) {
+        cellRefs.current.set(key, node);
+      } else {
+        cellRefs.current.delete(key);
+      }
+    },
+    [],
+  );
 
   const focusCell = useCallback(
     (
@@ -325,9 +375,169 @@ export function TableGrid({
   });
 
   const createColumn = api.column.create.useMutation({
-    onSuccess: () => utils.column.getByTableId.invalidate({ tableId }),
+    onSuccess: async () => {
+      await utils.column.getByTableId.invalidate({ tableId });
+    },
+  });
+  const updateColumn = api.column.update.useMutation({
+    onSuccess: async () => {
+      await utils.column.getByTableId.invalidate({ tableId });
+    },
   });
 
+  const closeAddColumnModal = useCallback(() => {
+    setAddColumnPopover(null);
+    setNewColumnName("");
+    setNewColumnType("text");
+    setSelectedColumnId(null);
+  }, []);
+
+  const openAddColumnModal = useCallback((anchorNode: HTMLElement) => {
+    const rect = anchorNode.getBoundingClientRect();
+    setNewColumnName("");
+    setNewColumnType("text");
+    setAddColumnPopover({
+      anchor: {
+        top: rect.bottom + window.scrollY + 6,
+        left: rect.left + window.scrollX,
+        width: rect.width,
+      },
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!addColumnPopover) return;
+    const focusTimer = window.setTimeout(() => {
+      addColumnInputRef.current?.focus();
+    }, 40);
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeAddColumnModal();
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [addColumnPopover, closeAddColumnModal]);
+
+  const handleCreateColumn = useCallback(async () => {
+    if (createColumn.isPending) return;
+    const trimmedName = newColumnName.trim();
+    const fallbackName = `Column ${columns.length + 1}`;
+    try {
+      await createColumn.mutateAsync({
+        tableId,
+        name: trimmedName.length > 0 ? trimmedName : fallbackName,
+        type: newColumnType,
+      });
+      closeAddColumnModal();
+    } catch (error) {
+      console.error(error);
+    }
+  }, [
+    closeAddColumnModal,
+    columns.length,
+    createColumn,
+    newColumnName,
+    newColumnType,
+    tableId,
+  ]);
+
+  const closeColumnEditor = useCallback(() => {
+    setColumnEditor(null);
+    setEditColumnName("");
+    setEditColumnType("text");
+    setSelectedColumnId(null);
+  }, []);
+
+  const openColumnEditor = useCallback(
+    (
+      column: { id: string; name: string; type: "text" | "number" },
+      anchorNode: HTMLElement,
+    ) => {
+      const rect = anchorNode.getBoundingClientRect();
+      setColumnEditor({
+        id: column.id,
+        name: column.name,
+        type: column.type,
+        anchor: {
+          top: rect.bottom + window.scrollY + 6,
+          left: rect.left + window.scrollX,
+          width: rect.width,
+        },
+      });
+      setSelectedColumnId(column.id);
+      setEditColumnName(column.name);
+      setEditColumnType(column.type);
+    },
+    [],
+  );
+
+  const handleSaveColumnEditor = useCallback(async () => {
+    if (!columnEditor) return;
+    const trimmedName = editColumnName.trim();
+    const payload: {
+      columnId: string;
+      name?: string;
+      type?: "text" | "number";
+    } = {
+      columnId: columnEditor.id,
+    };
+    if (trimmedName.length > 0 && trimmedName !== columnEditor.name) {
+      payload.name = trimmedName;
+    }
+    if (editColumnType !== columnEditor.type) {
+      payload.type = editColumnType;
+    }
+    if (!payload.name && !payload.type) {
+      closeColumnEditor();
+      return;
+    }
+    try {
+      await updateColumn.mutateAsync(payload);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      closeColumnEditor();
+    }
+  }, [
+    closeColumnEditor,
+    columnEditor,
+    editColumnName,
+    editColumnType,
+    updateColumn,
+  ]);
+
+  useEffect(() => {
+    if (!columnEditor) return;
+    const timer = window.setTimeout(() => {
+      editColumnInputRef.current?.focus();
+      editColumnInputRef.current?.select();
+    }, 40);
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeColumnEditor();
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [columnEditor, closeColumnEditor]);
+
+  const handleColumnSelect = useCallback(
+    (columnId: string) => {
+      setSelectedColumnId(columnId);
+      const firstRow = gridRows[0];
+      if (firstRow) {
+        focusCell({ rowId: firstRow.id, columnId });
+      }
+    },
+    [focusCell, gridRows],
+  );
 
   const markCellPending = useCallback(
     (key: string) => {
@@ -400,19 +610,10 @@ export function TableGrid({
       } else if (direction === "down") {
         focusCellByPosition(rowIndex + 1, colIndex);
       }
+      setSelectedColumnId(null);
     },
     [focusCellByPosition, focusedCell, getCellCoordinates],
   );
-
-  const handleAddColumn = useCallback(async () => {
-    const fallbackName = `Column ${columns.length + 1}`;
-    await createColumn.mutateAsync({
-      tableId,
-      name: fallbackName,
-      type: "text",
-    });
-  }, [columns.length, createColumn, tableId]);
-
 
   const commitEditing = useCallback(
     (nextCell?: { rowId: string; columnId: string } | null) => {
@@ -430,7 +631,8 @@ export function TableGrid({
 
       const previousRawValue = currentRow.data[columnId];
       const previousValue =
-        typeof previousRawValue === "number" || typeof previousRawValue === "string"
+        typeof previousRawValue === "number" ||
+        typeof previousRawValue === "string"
           ? String(previousRawValue)
           : "";
       const hasChanged = previousValue !== editingValue;
@@ -448,12 +650,14 @@ export function TableGrid({
               ...row,
               data: nextData,
             };
-        })
+          })
         : currentRows;
 
       const nextRowsReference = hasChanged ? updatedRows : currentRows;
       if (nextCell) {
-        const nextRow = nextRowsReference.find((row) => row.id === nextCell.rowId);
+        const nextRow = nextRowsReference.find(
+          (row) => row.id === nextCell.rowId,
+        );
         const nextRawValue = nextRow?.data[nextCell.columnId];
         const nextValue =
           typeof nextRawValue === "number" || typeof nextRawValue === "string"
@@ -488,8 +692,7 @@ export function TableGrid({
             ...page,
             items: page.items.map((item) => {
               if (item.id !== rowId) return item;
-              const currentJson =
-                (item.data as Prisma.JsonObject | null) ?? {};
+              const currentJson = (item.data as Prisma.JsonObject | null) ?? {};
               const nextJson: Prisma.JsonObject = { ...currentJson };
               if (valueToPersist === null) {
                 delete nextJson[columnId];
@@ -563,27 +766,24 @@ export function TableGrid({
               },
             );
             if (searchQueryInput) {
-              utils.row.searchRows.setInfiniteData(
-                searchQueryInput,
-                (data) => {
-                  if (!data) return data;
-                  return {
-                    ...data,
-                    pages: data.pages.map((page) => ({
-                      ...page,
-                      items: page.items.map((item) => {
-                        if (item.id !== updatedRow.id) return item;
-                        const normalizedData =
-                          (updatedRow.data as Prisma.JsonObject | null) ?? {};
-                        return {
-                          ...item,
-                          data: normalizedData,
-                        };
-                      }),
-                    })),
-                  };
-                },
-              );
+              utils.row.searchRows.setInfiniteData(searchQueryInput, (data) => {
+                if (!data) return data;
+                return {
+                  ...data,
+                  pages: data.pages.map((page) => ({
+                    ...page,
+                    items: page.items.map((item) => {
+                      if (item.id !== updatedRow.id) return item;
+                      const normalizedData =
+                        (updatedRow.data as Prisma.JsonObject | null) ?? {};
+                      return {
+                        ...item,
+                        data: normalizedData,
+                      };
+                    }),
+                  })),
+                };
+              });
             }
             if (remaining === 0) {
               onSavingStateChange?.("saved");
@@ -675,209 +875,247 @@ export function TableGrid({
     [columnIds, editingCell, gridRows],
   );
 
-  const columnDefs = useMemo<ColumnDef<RowRecord>[]>(
-    () => {
-      const rowNumberColumn: ColumnDef<RowRecord> = {
-        id: "__row_number",
-        size: 48,
-        header: () => (
-          <div className="flex h-full items-center justify-center">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 text-blue-500 focus:ring-blue-200"
-            />
+  const columnDefs = useMemo<ColumnDef<RowRecord>[]>(() => {
+    const rowNumberColumn: ColumnDef<RowRecord> = {
+      id: "__row_number",
+      size: 48,
+      header: () => (
+        <div className="flex h-full items-center justify-center">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-slate-300 text-blue-500 focus:ring-blue-200"
+          />
+        </div>
+      ),
+      cell: ({ row }) => {
+        const rowMatches = matchLookup.get(row.original.id);
+        const isMatchRow = isSearching && rowMatches && rowMatches.size > 0;
+        const baseClasses =
+          "flex w-full min-h-[36px] items-center justify-center px-2 text-xs font-medium transition-colors";
+        const colorClasses = isMatchRow
+          ? "bg-amber-100 text-slate-500"
+          : "bg-white text-slate-400";
+        return (
+          <div className={`${baseClasses} ${colorClasses}`}>
+            {row.index + 1}
           </div>
-        ),
-        cell: ({ row }) => {
-          const rowMatches = matchLookup.get(row.original.id);
-          const isMatchRow = isSearching && rowMatches && rowMatches.size > 0;
-          const isActive =
-            isMatchRow &&
-            matchCells[activeMatchIndex]?.rowId === row.original.id;
-          const baseClasses =
-            "flex w-full min-h-[36px] items-center justify-center px-2 text-xs font-medium transition-colors";
-          const colorClasses = isMatchRow
-            ? "bg-amber-100 text-slate-500"
-            : "bg-white text-slate-400";
-          return <div className={`${baseClasses} ${colorClasses}`}>{row.index + 1}</div>;
-        },
-      };
+        );
+      },
+    };
 
-      const generated = columns.map((column) => ({
-        id: column.id,
-        header: () => (
-          <div className="flex h-full items-center gap-2 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            <span>{column.name}</span>
+    const generated = columns.map((column) => ({
+      id: column.id,
+      header: () => {
+        const isSelected = selectedColumnId === column.id;
+        return (
+          <div className="relative h-full w-full">
+            <div
+              className={`pointer-events-none absolute inset-0 rounded-[6px] border transition ${
+                isSelected
+                  ? "border-blue-500 shadow-[0_0_0_2px_rgba(59,130,246,0.2)]"
+                  : "border-slate-200"
+              }`}
+            />
+            <button
+              type="button"
+              onClick={() => handleColumnSelect(column.id)}
+              onDoubleClick={(event) =>
+                openColumnEditor(column, event.currentTarget)
+              }
+              className={`relative z-10 flex h-full w-full items-center gap-2 rounded-[6px] px-3 py-2 text-[11px] font-semibold tracking-wide uppercase transition focus:ring-2 focus:ring-blue-400 focus:outline-none ${
+                isSelected
+                  ? "bg-blue-50 text-blue-700"
+                  : "bg-white text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              <ColumnTypeIcon type={column.type} />
+              <span className="truncate">{column.name}</span>
+            </button>
           </div>
-        ),
-        cell: ({ row }: { row: { original: RowRecord; index: number } }) => {
-          const isEditable = columnIds.includes(column.id);
-          const isEditing =
-            editingCell?.rowId === row.original.id &&
-            editingCell.columnId === column.id;
-          const cellKey = `${row.original.id}:${column.id}`;
-          const rawValue = row.original.data[column.id];
-          const displayValue =
-            typeof rawValue === "number" || typeof rawValue === "string"
-              ? String(rawValue)
-              : "";
-          const pendingKey = `${row.original.id}:${column.id}`;
-          const isPending = pendingCellsRef.current.has(pendingKey);
-          const isFocused =
-            focusedCell?.rowId === row.original.id &&
-            focusedCell.columnId === column.id;
-          const rowMatches = matchLookup.get(row.original.id);
-          const cellMatches =
-            !!rowMatches && rowMatches.has(column.id) && isSearching;
-          const isActiveMatch =
-            cellMatches &&
-            matchCells[activeMatchIndex]?.rowId === row.original.id &&
-            matchCells[activeMatchIndex]?.columnId === column.id;
-          const matchStyle = cellMatches
-            ? isActiveMatch
-              ? "bg-amber-200 text-amber-900"
-              : "bg-amber-100 text-amber-800"
+        );
+      },
+      cell: ({ row }: { row: { original: RowRecord; index: number } }) => {
+        const isEditable = columnIds.includes(column.id);
+        const isEditing =
+          editingCell?.rowId === row.original.id &&
+          editingCell.columnId === column.id;
+        const cellKey = `${row.original.id}:${column.id}`;
+        const rawValue = row.original.data[column.id];
+        const displayValue =
+          typeof rawValue === "number" || typeof rawValue === "string"
+            ? String(rawValue)
+            : "";
+        const pendingKey = `${row.original.id}:${column.id}`;
+        const isPending = pendingCellsRef.current.has(pendingKey);
+        const isFocused =
+          focusedCell?.rowId === row.original.id &&
+          focusedCell.columnId === column.id;
+        const rowMatches = matchLookup.get(row.original.id);
+        const cellMatches =
+          !!rowMatches && rowMatches.has(column.id) && isSearching;
+        const isActiveMatch =
+          cellMatches &&
+          matchCells[activeMatchIndex]?.rowId === row.original.id &&
+          matchCells[activeMatchIndex]?.columnId === column.id;
+        const isSelectedColumn = selectedColumnId === column.id;
+        const matchStyle = cellMatches
+          ? isActiveMatch
+            ? "bg-amber-200 text-amber-900"
+            : "bg-amber-100 text-amber-800"
+          : isSelectedColumn
+            ? "bg-blue-50 text-blue-700"
+            : "";
+        const outlineClass =
+          isSelectedColumn && row.index === 0
+            ? "outline outline-2 outline-blue-500 outline-offset-[-2px]"
             : "";
 
-          if (isEditing) {
-            return (
-              <input
-                autoFocus
-                ref={(node) => registerCellRef(cellKey, node)}
-                value={editingValue}
-                onChange={(event) => setEditingValue(event.target.value)}
-                onBlur={() => commitEditing(null)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    commitEditing(null);
-                  } else if (event.key === "Escape") {
-                    event.preventDefault();
-                    cancelEditing();
-                  } else if (event.key === "Tab") {
-                    event.preventDefault();
-                    const nextCell = getAdjacentCell(
-                      event.shiftKey ? "prev" : "next",
-                    );
-                    commitEditing(nextCell);
-                  }
-                }}
-                className="w-full px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
-              />
-            );
-          }
-
+        if (isEditing) {
           return (
-            <div
+            <input
+              autoFocus
               ref={(node) => registerCellRef(cellKey, node)}
-              role="button"
-              tabIndex={isFocused ? 0 : -1}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                focusCell({ rowId: row.original.id, columnId: column.id });
-              }}
-              onClick={() => {
-                focusCell({ rowId: row.original.id, columnId: column.id });
-              }}
-              onDoubleClick={() => {
-                if (isEditable) {
-                  startEditing(row.original.id, column.id);
-                }
-              }}
-              onFocus={() =>
-                setFocusedCellState({
-                  rowId: row.original.id,
-                  columnId: column.id,
-                })
-              }
+              value={editingValue}
+              onChange={(event) => setEditingValue(event.target.value)}
+              onBlur={() => commitEditing(null)}
               onKeyDown={(event) => {
-                if ((event.key === "Enter" || event.key === "F2") && isEditable) {
+                if (event.key === "Enter") {
                   event.preventDefault();
-                  startEditing(row.original.id, column.id);
-                } else if (event.key === "ArrowRight") {
+                  commitEditing(null);
+                } else if (event.key === "Escape") {
                   event.preventDefault();
-                  moveFocus("right");
-                } else if (event.key === "ArrowLeft") {
-                  event.preventDefault();
-                  moveFocus("left");
-                } else if (event.key === "ArrowUp") {
-                  event.preventDefault();
-                  moveFocus("up");
-                } else if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  moveFocus("down");
+                  cancelEditing();
                 } else if (event.key === "Tab") {
                   event.preventDefault();
-                  moveFocus(event.shiftKey ? "left" : "right");
+                  const nextCell = getAdjacentCell(
+                    event.shiftKey ? "prev" : "next",
+                  );
+                  commitEditing(nextCell);
                 }
               }}
-              className={`relative h-full min-h-[36px] w-full border border-transparent px-3 pr-7 py-1.5 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                isFocused ? "border-blue-500 ring-2 ring-blue-400 ring-offset-1" : ""
-              } ${isPending ? "opacity-70" : ""} ${matchStyle}`}
-            >
-              <span className="block truncate text-ellipsis whitespace-nowrap">
-                {displayValue}
-              </span>
-              {isPending ? (
-                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-400">
-                  <svg
-                    viewBox="0 0 16 16"
-                    className="h-3.5 w-3.5 animate-spin"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <circle cx="8" cy="8" r="6" className="opacity-20" />
-                    <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
-                  </svg>
-                </span>
-              ) : null}
-            </div>
+              className="w-full px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+            />
           );
-        },
-      }));
+        }
 
-      const addColumn: ColumnDef<RowRecord> = {
-        id: "__add_column",
-        size: 60,
-        header: () => (
-          <button
-            type="button"
-            onClick={handleAddColumn}
-            disabled={createColumn.isPending}
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-slate-300 text-lg font-semibold text-slate-400 transition hover:border-slate-400 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
-            title="Add column"
+        return (
+          <div
+            ref={(node) => registerCellRef(cellKey, node)}
+            role="button"
+            tabIndex={isFocused ? 0 : -1}
+            onMouseDown={(event) => {
+              event.preventDefault();
+              setSelectedColumnId(null);
+              focusCell({ rowId: row.original.id, columnId: column.id });
+            }}
+            onClick={() => {
+              setSelectedColumnId(null);
+              focusCell({ rowId: row.original.id, columnId: column.id });
+            }}
+            onDoubleClick={() => {
+              if (isEditable) {
+                startEditing(row.original.id, column.id);
+              }
+            }}
+            onFocus={() =>
+              setFocusedCellState({
+                rowId: row.original.id,
+                columnId: column.id,
+              })
+            }
+            onKeyDown={(event) => {
+              if ((event.key === "Enter" || event.key === "F2") && isEditable) {
+                event.preventDefault();
+                startEditing(row.original.id, column.id);
+              } else if (event.key === "ArrowRight") {
+                event.preventDefault();
+                moveFocus("right");
+              } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                moveFocus("left");
+              } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                moveFocus("up");
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                moveFocus("down");
+              } else if (event.key === "Tab") {
+                event.preventDefault();
+                moveFocus(event.shiftKey ? "left" : "right");
+              }
+            }}
+            className={`relative h-full min-h-[36px] w-full border border-transparent px-3 py-1.5 pr-7 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              isFocused
+                ? "border-blue-500 ring-2 ring-blue-400 ring-offset-1"
+                : ""
+            } ${outlineClass} ${isPending ? "opacity-70" : ""} ${matchStyle}`}
           >
-            +
-          </button>
-        ),
-        cell: () => <div className="h-[36px]" />,
-      };
+            <span className="block truncate text-ellipsis whitespace-nowrap">
+              {displayValue}
+            </span>
+            {isPending ? (
+              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-slate-400">
+                <svg
+                  viewBox="0 0 16 16"
+                  className="h-3.5 w-3.5 animate-spin"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <circle cx="8" cy="8" r="6" className="opacity-20" />
+                  <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
+                </svg>
+              </span>
+            ) : null}
+          </div>
+        );
+      },
+    }));
 
-      return [rowNumberColumn, ...generated, addColumn];
-    },
-    [
-      cancelEditing,
-      columnIds,
-      columns,
-      commitEditing,
-      createColumn.isPending,
-      editingCell?.columnId,
-      editingCell?.rowId,
-      editingValue,
-      focusedCell?.columnId,
-      focusedCell?.rowId,
-      getAdjacentCell,
-      handleAddColumn,
-      matchCells,
-      matchLookup,
-      moveFocus,
-      registerCellRef,
-      setFocusedCellState,
-      startEditing,
-      isSearching,
-    ],
-  );
+    const addColumn: ColumnDef<RowRecord> = {
+      id: "__add_column",
+      size: 60,
+      header: () => (
+        <button
+          type="button"
+          onClick={(event) => openAddColumnModal(event.currentTarget)}
+          disabled={createColumn.isPending}
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-dashed border-slate-300 text-lg font-semibold text-slate-400 transition hover:border-slate-400 hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
+          title="Add column"
+        >
+          +
+        </button>
+      ),
+      cell: () => <div className="h-[36px]" />,
+    };
+
+    return [rowNumberColumn, ...generated, addColumn];
+  }, [
+    cancelEditing,
+    columnIds,
+    columns,
+    commitEditing,
+    createColumn.isPending,
+    editingCell?.columnId,
+    editingCell?.rowId,
+    editingValue,
+    focusCell,
+    focusedCell?.columnId,
+    focusedCell?.rowId,
+    getAdjacentCell,
+    openAddColumnModal,
+    matchCells,
+    matchLookup,
+    moveFocus,
+    registerCellRef,
+    setFocusedCellState,
+    startEditing,
+    isSearching,
+    activeMatchIndex,
+    handleColumnSelect,
+    selectedColumnId,
+    openColumnEditor,
+  ]);
 
   const table = useReactTable({
     data: gridRows,
@@ -901,7 +1139,9 @@ export function TableGrid({
   const paddingBottom = Math.max(
     0,
     rowVirtualizer.getTotalSize() -
-      (virtualItems.length > 0 ? virtualItems[virtualItems.length - 1]!.end : 0),
+      (virtualItems.length > 0
+        ? virtualItems[virtualItems.length - 1]!.end
+        : 0),
   );
 
   useEffect(() => {
@@ -944,102 +1184,312 @@ export function TableGrid({
   const visibleColumns = table.getVisibleLeafColumns();
 
   return (
-    <div className="h-full overflow-x-auto bg-white">
-      <div ref={scrollContainerRef} className="h-full overflow-y-auto bg-white">
-        <table className="w-full border border-slate-200 bg-white text-sm text-slate-800">
-          <thead className="sticky top-0 z-10 bg-white">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b border-slate-200">
-                {headerGroup.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    className="min-w-[80px] border-r border-slate-200 bg-white py-2 last:border-r-0"
+    <>
+      {addColumnPopover ? (
+        <div
+          className="fixed inset-0 z-40"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeAddColumnModal();
+            }
+          }}
+        >
+          <div
+            onMouseDown={(event) => event.stopPropagation()}
+            className="absolute rounded-xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(15,23,42,0.18)]"
+            style={{
+              top: addColumnPopover.anchor.top,
+              left: addColumnPopover.anchor.left,
+              width: Math.max(addColumnPopover.anchor.width, 360),
+            }}
+            ref={(node) => {
+              if (node) {
+                const { innerWidth, innerHeight } = window;
+                const rect = node.getBoundingClientRect();
+                let nextTop = rect.top;
+                let nextLeft = rect.left;
+                if (rect.right > innerWidth - 16) {
+                  nextLeft = innerWidth - rect.width - 16;
+                }
+                if (rect.bottom > innerHeight - 16) {
+                  nextTop = Math.max(16, innerHeight - rect.height - 16);
+                }
+                if (nextTop !== rect.top || nextLeft !== rect.left) {
+                  node.style.top = `${nextTop}px`;
+                  node.style.left = `${nextLeft}px`;
+                }
+              }
+            }}
+          >
+            <div className="border-b border-slate-200 px-6 py-4">
+              <h2 className="text-base font-semibold text-slate-900">
+                Create field
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Give your new column a name and choose its type.
+              </p>
+            </div>
+            <div className="space-y-4 px-6 py-5">
+              <div>
+                <label className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Field name
+                </label>
+                <input
+                  ref={addColumnInputRef}
+                  value={newColumnName}
+                  onChange={(event) => setNewColumnName(event.target.value)}
+                  placeholder="Field name"
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Type
+                </label>
+                <select
+                  value={newColumnType}
+                  onChange={(event) =>
+                    setNewColumnType(event.target.value as "text" | "number")
+                  }
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                >
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4">
+              <button
+                type="button"
+                onClick={closeAddColumnModal}
+                className="text-sm font-medium text-slate-500 transition hover:text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateColumn}
+                disabled={createColumn.isPending}
+                className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {createColumn.isPending ? "Creating…" : "Create field"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {columnEditor ? (
+        <div
+          className="fixed inset-0 z-40"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeColumnEditor();
+            }
+          }}
+        >
+          <div
+            onMouseDown={(event) => event.stopPropagation()}
+            className="absolute rounded-xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(15,23,42,0.18)] transition-transform duration-150"
+            style={{
+              top: columnEditor.anchor.top,
+              left: columnEditor.anchor.left,
+              width: Math.max(columnEditor.anchor.width, 360),
+            }}
+            ref={(node) => {
+              if (node) {
+                const { innerWidth, innerHeight } = window;
+                const rect = node.getBoundingClientRect();
+                let nextTop = rect.top;
+                let nextLeft = rect.left;
+                if (rect.right > innerWidth - 16) {
+                  nextLeft = innerWidth - rect.width - 16;
+                }
+                if (rect.bottom > innerHeight - 16) {
+                  nextTop = Math.max(16, innerHeight - rect.height - 16);
+                }
+                if (nextTop !== rect.top || nextLeft !== rect.left) {
+                  node.style.top = `${nextTop}px`;
+                  node.style.left = `${nextLeft}px`;
+                }
+              }
+            }}
+          >
+            <div className="border-b border-slate-200 px-6 py-4">
+              <h2 className="text-base font-semibold text-slate-900">
+                Field settings
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Update the column name and type.
+              </p>
+            </div>
+            <div className="space-y-4 px-6 py-5">
+              <div>
+                <label className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Field name
+                </label>
+                <input
+                  ref={editColumnInputRef}
+                  value={editColumnName}
+                  onChange={(event) => setEditColumnName(event.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+                  Type
+                </label>
+                <select
+                  value={editColumnType}
+                  onChange={(event) =>
+                    setEditColumnType(event.target.value as "text" | "number")
+                  }
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 shadow-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                >
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                </select>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3 border-t border-slate-200 px-6 py-4">
+              <button
+                type="button"
+                onClick={closeColumnEditor}
+                className="text-sm font-medium text-slate-500 transition hover:text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveColumnEditor()}
+                disabled={updateColumn.isPending}
+                className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {updateColumn.isPending ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      <div className="h-full overflow-x-auto bg-white">
+        <div
+          ref={scrollContainerRef}
+          className="h-full overflow-y-auto bg-white"
+          onClick={(event) => {
+            if (event.target === scrollContainerRef.current) {
+              setSelectedColumnId(null);
+            }
+          }}
+        >
+          <table className="w-full border-collapse border border-slate-200 bg-white text-sm text-slate-800">
+            <thead className="sticky top-0 z-10 bg-white">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id} className="border-b border-slate-200">
+                  {headerGroup.headers.map((header) => {
+                    const isSelectedHeader =
+                      selectedColumnId === header.column.id;
+                    return (
+                      <th
+                        key={header.id}
+                        className={`border p-0 text-left align-middle first:border-l last:border-r-0 ${
+                          isSelectedHeader
+                            ? "border-blue-500 bg-blue-50"
+                            : "border-slate-200 bg-white"
+                        }`}
+                      >
+                        {flexRender(
+                          header.column.columnDef.header,
+                          header.getContext(),
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody>
+              {paddingTop > 0 ? (
+                <tr>
+                  <td
+                    colSpan={visibleColumns.length}
+                    style={{ height: paddingTop }}
+                    className="border-none p-0"
+                  />
+                </tr>
+              ) : null}
+
+              {virtualItems.map((virtualRow) => {
+                const row = tableRows[virtualRow.index];
+                if (!row) return null;
+                return (
+                  <tr key={row.id} data-index={virtualRow.index}>
+                    {row.getVisibleCells().map((cell) => (
+                      <td
+                        key={cell.id}
+                        className={`border border-slate-200 p-0 first:border-l last:border-r-0 ${
+                          selectedColumnId === cell.column.id && row.index === 0
+                            ? "border-blue-500"
+                            : ""
+                        }`}
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+
+              {paddingBottom > 0 ? (
+                <tr>
+                  <td
+                    colSpan={visibleColumns.length}
+                    style={{ height: paddingBottom }}
+                    className="border-none p-0"
+                  />
+                </tr>
+              ) : null}
+
+              <tr>
+                {visibleColumns.map((column, index) => (
+                  <td
+                    key={column.id}
+                    className={`border-t border-r border-slate-200 px-1 last:border-r-0 ${
+                      index === 0 ? "bg-white" : ""
+                    }`}
                   >
-                    {flexRender(
-                      header.column.columnDef.header,
-                      header.getContext(),
-                    )}
-                  </th>
+                    {index === 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleAddRow}
+                        disabled={createRow.isPending}
+                        className="flex h-[36px] w-full items-center justify-center text-lg font-semibold text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
+                        title="Add row"
+                      >
+                        +
+                      </button>
+                    ) : null}
+                  </td>
                 ))}
               </tr>
-            ))}
-          </thead>
-          <tbody>
-            {paddingTop > 0 ? (
+
               <tr>
                 <td
                   colSpan={visibleColumns.length}
-                  style={{ height: paddingTop }}
-                  className="border-none p-0"
-                />
-              </tr>
-            ) : null}
-
-            {virtualItems.map((virtualRow) => {
-              const row = tableRows[virtualRow.index];
-              if (!row) return null;
-              return (
-                <tr key={row.id} data-index={virtualRow.index}>
-                  {row.getVisibleCells().map((cell) => (
-                    <td
-                      key={cell.id}
-                      className="border-t border-r border-slate-200 p-0 last:border-r-0"
-                    >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-
-            {paddingBottom > 0 ? (
-              <tr>
-                <td
-                  colSpan={visibleColumns.length}
-                  style={{ height: paddingBottom }}
-                  className="border-none p-0"
-                />
-              </tr>
-            ) : null}
-
-            <tr>
-              {visibleColumns.map((column, index) => (
-                <td
-                  key={column.id}
-                  className={`border-t border-r border-slate-200 px-1 last:border-r-0 ${
-                    index === 0 ? "bg-white" : ""
-                  }`}
+                  className="border-t border-slate-200 bg-white py-3 text-center text-xs text-slate-400"
                 >
-                  {index === 0 ? (
-                    <button
-                      type="button"
-                      onClick={handleAddRow}
-                      disabled={createRow.isPending}
-                      className="flex h-[36px] w-full items-center justify-center text-lg font-semibold text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
-                      title="Add row"
-                    >
-                      +
-                    </button>
-                  ) : null}
+                  {isFetchingNextPage
+                    ? "Loading more rows…"
+                    : hasNextPage
+                      ? "Scroll to load more rows"
+                      : "No more rows"}
                 </td>
-              ))}
-            </tr>
-
-            <tr>
-              <td
-                colSpan={visibleColumns.length}
-                className="border-t border-slate-200 bg-white py-3 text-center text-xs text-slate-400"
-              >
-                {isFetchingNextPage
-                  ? "Loading more rows…"
-                  : hasNextPage
-                    ? "Scroll to load more rows"
-                    : "No more rows"}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

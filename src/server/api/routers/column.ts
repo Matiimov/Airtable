@@ -29,4 +29,25 @@ export const columnRouter = createTRPCRouter({
         },
       });
     }),
+
+  update: protectedProcedure
+    .input(
+      z.object({
+        columnId: z.string(),
+        name: z.string().min(1).optional(),
+        type: z.enum(["text", "number"]).optional(),
+      }).refine(
+        (payload) => payload.name !== undefined || payload.type !== undefined,
+        { message: "Nothing to update" },
+      ),
+    )
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.column.update({
+        where: { id: input.columnId },
+        data: {
+          ...(input.name ? { name: input.name } : {}),
+          ...(input.type ? { type: input.type } : {}),
+        },
+      });
+    }),
 });

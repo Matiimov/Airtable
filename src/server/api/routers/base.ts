@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
+import { DEFAULT_COLUMNS, buildEmptyRows } from "@/server/api/lib/default-table";
 
 export const baseRouter = createTRPCRouter({
   getAll: protectedProcedure.query(async ({ ctx }) => {
@@ -44,26 +45,14 @@ export const baseRouter = createTRPCRouter({
           },
         });
 
-        const defaultColumns = [
-          { name: "Name", type: "text" as const },
-          { name: "Notes", type: "text" as const },
-          { name: "Assignee", type: "text" as const },
-          { name: "Status", type: "text" as const },
-          { name: "Attachments", type: "text" as const },
-        ];
-
         await tx.column.createMany({
-          data: defaultColumns.map((column) => ({
+          data: DEFAULT_COLUMNS.map((column) => ({
             ...column,
             tableId: table.id,
           })),
         });
 
-        const emptyRows = Array.from({ length: 3 }).map(() => ({
-          tableId: table.id,
-          data: {},
-        }));
-
+        const emptyRows = buildEmptyRows(table.id, 3);
         await tx.row.createMany({ data: emptyRows });
 
         return base;
