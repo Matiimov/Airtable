@@ -37,6 +37,16 @@ export default function BasePage() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [savingStatus, setSavingStatus] = useState<SavingStatus>("idle");
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [matchSummary, setMatchSummary] = useState({
+    totalCells: 0,
+    recordCount: 0,
+  });
+  const [activeMatchIndex, setActiveMatchIndex] = useState(-1);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const generateBulk = api.row.generateBulk.useMutation({
     onSuccess: async (result, variables) => {
       await utils.row.getByTableIdInfinite.invalidate({
@@ -78,6 +88,22 @@ export default function BasePage() {
     };
   }, []);
 
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      const id = setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(id);
+    }
+  }, [searchOpen]);
+
   const handleGenerateRows = useCallback(async () => {
     const tableId = base?.tables?.[0]?.id;
     if (!tableId || generateBulk.isPending) return;
@@ -87,6 +113,26 @@ export default function BasePage() {
       // handled in onError
     }
   }, [base?.tables, generateBulk]);
+
+  const handleCloseSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchInput("");
+    setDebouncedSearch("");
+    setMatchSummary({ totalCells: 0, recordCount: 0 });
+    setActiveMatchIndex(-1);
+  }, []);
+
+  const handlePreviousMatch = useCallback(() => {
+    if (matchSummary.totalCells === 0) return;
+    setActiveMatchIndex((prev) => Math.max(0, prev - 1));
+  }, [matchSummary.totalCells]);
+
+  const handleNextMatch = useCallback(() => {
+    if (matchSummary.totalCells === 0) return;
+    setActiveMatchIndex((prev) =>
+      Math.min(matchSummary.totalCells - 1, prev + 1),
+    );
+  }, [matchSummary.totalCells]);
 
   return (
     <main className="flex min-h-screen bg-[#f5f7fb]">
@@ -161,7 +207,7 @@ export default function BasePage() {
         </div>
       </aside>
 
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-hidden flex flex-col">
         <header className="border-b border-slate-200 bg-white px-8 py-4">
           <div className="flex items-center justify-between gap-8">
             <div className="flex items-center gap-3">
@@ -301,44 +347,28 @@ export default function BasePage() {
         </div>
 
         <div className="border-b border-slate-200 bg-white">
-          <div className="flex flex-wrap items-center gap-3 px-6 py-2 text-sm text-slate-600">
-            <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M5 6h10M5 10h10M5 14h10" />
-              </svg>
-            </button>
-            <button className="flex items-center gap-1 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M4 5h8l4 5-4 5H4z" />
-              </svg>
-              <span>Grid view</span>
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-                <path d="M6 8l4 4 4-4" />
-              </svg>
-            </button>
-            {base?.tables?.[0] ? (
-              <button
-                type="button"
-                onClick={() => void handleGenerateRows()}
-                disabled={generateBulk.isPending}
-                className="flex items-center gap-2 rounded-lg border border-transparent bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 transition hover:border-blue-100 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {generateBulk.isPending ? (
-                  <>
-                    <svg
-                      viewBox="0 0 16 16"
-                      className="h-3.5 w-3.5 animate-spin"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                    >
-                      <circle cx="8" cy="8" r="6" className="opacity-20" />
-                      <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
-                    </svg>
-                    <span>Seeding rows…</span>
-                  </>
-                ) : (
-                  <>
+          <div className="flex items-center justify-between px-6 py-2 text-sm text-slate-600">
+            <div className="flex items-center gap-2">
+              <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M5 6h10M5 10h10M5 14h10" />
+                </svg>
+              </button>
+              <button className="flex items-center gap-1 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M4 5h8l4 5-4 5H4z" />
+                </svg>
+                <span>Grid view</span>
+                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                  <path d="M6 8l4 4 4-4" />
+                </svg>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                {
+                  label: "Hide fields",
+                  icon: (
                     <svg
                       viewBox="0 0 20 20"
                       className="h-4 w-4"
@@ -346,112 +376,389 @@ export default function BasePage() {
                       stroke="currentColor"
                       strokeWidth="1.6"
                     >
-                      <path d="M4 10h12M10 4v12" />
+                      <path d="M3.75 10s2.25-4.5 6.25-4.5 6.25 4.5 6.25 4.5-2.25 4.5-6.25 4.5S3.75 10 3.75 10z" />
+                      <circle cx="10" cy="10" r="1.5" />
                     </svg>
-                    <span>Generate 100k rows</span>
-                  </>
-                )}
-              </button>
-            ) : null}
-            {[
-              {
-                label: "Hide fields",
-                icon: (
+                  ),
+                },
+                {
+                  label: "Filter",
+                  icon: (
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M4 4h12l-4.5 5.25V16l-3-2V9.25L4 4z" />
+                    </svg>
+                  ),
+                },
+                {
+                  label: "Group",
+                  icon: (
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M5 7h10M5 13h10M7 5v4m6-4v4m-6 4v4m6-4v4" />
+                    </svg>
+                  ),
+                },
+                {
+                  label: "Sort",
+                  icon: (
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M7 4h6M7 8h4M7 12h2M11 12l2 2 2-2" />
+                    </svg>
+                  ),
+                },
+                {
+                  label: "Color",
+                  icon: (
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M10 4a4 4 0 0 1 4 4c0 2.2-4 8-4 8s-4-5.8-4-8a4 4 0 0 1 4-4z" />
+                    </svg>
+                  ),
+                },
+                {
+                  label: "Share and sync",
+                  icon: (
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                    >
+                      <path d="M6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm8-4a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm-6.5-.5 5-3m-5-4 5 3" />
+                    </svg>
+                  ),
+                },
+              ].map((action) => {
+                if (action.label === "Sort") {
+                  return (
+                    <div key={action.label} className="relative">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSortOpen((open) => {
+                            const next = !open;
+                            if (next) {
+                              setSearchOpen(false);
+                            }
+                            return next;
+                          })
+                        }
+                        className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
+                          sortOpen ? "bg-slate-100" : ""
+                        }`}
+                      >
+                        {action.icon}
+                        <span>{action.label}</span>
+                      </button>
+                      {sortOpen ? (
+                        <div className="absolute right-0 top-full z-20 mt-2 w-72 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                          <div className="flex items-center justify-between px-4 py-3 text-[13px] font-semibold text-slate-800">
+                            <span className="flex items-center gap-2">
+                              Sort by
+                              <svg
+                                viewBox="0 0 16 16"
+                                className="h-3.5 w-3.5 text-slate-400"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                              >
+                                <circle cx="8" cy="8" r="6" />
+                                <path d="M8 5.25v3.5" strokeLinecap="round" />
+                                <circle cx="8" cy="10.75" r=".6" fill="currentColor" stroke="none" />
+                              </svg>
+                            </span>
+                          </div>
+                          <div className="h-px w-full bg-slate-200" />
+                          <div className="px-4 pb-2 pt-1">
+                            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] leading-5 text-slate-500">
+                              <svg
+                                viewBox="0 0 16 16"
+                                className="h-4 w-4"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.3"
+                              >
+                                <path d="M10.5 10.5 13 13" strokeLinecap="round" strokeLinejoin="round" />
+                                <circle cx="7.5" cy="7.5" r="4.5" />
+                              </svg>
+                              <span>Find a field</span>
+                            </div>
+                          </div>
+                          <div className="space-y-0.5 py-1">
+                            {[
+                              { label: "Name", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <path d="M8 3.5v9" strokeLinecap="round" />
+                                  <path d="M5 6.5H3.75A.75.75 0 0 1 3 5.75V4.5A.75.75 0 0 1 3.75 3H12.25A.75.75 0 0 1 13 3.75v1.5a.75.75 0 0 1-.75.75H11" strokeLinecap="round" strokeLinejoin="round" />
+                                  <path d="M5 9.5h6" strokeLinecap="round" />
+                                </svg>
+                              ) },
+                              { label: "Notes", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <path d="M4.5 3.5h7" strokeLinecap="round" />
+                                  <path d="M4.5 6h7" strokeLinecap="round" />
+                                  <path d="M4.5 8.5h7" strokeLinecap="round" />
+                                  <path d="M4.5 11h4" strokeLinecap="round" />
+                                  <rect x="3" y="2.5" width="10" height="11" rx="1.25" />
+                                </svg>
+                              ) },
+                              { label: "Assignee", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <circle cx="8" cy="5.5" r="2.5" />
+                                  <path d="M3.5 12.5c.5-1.9 2.27-3.25 4.5-3.25s4 .75 4.5 3.25" strokeLinecap="round" />
+                                </svg>
+                              ) },
+                              { label: "Status", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <circle cx="8" cy="5.5" r="2.5" />
+                                  <path d="M4 11h8" strokeLinecap="round" />
+                                </svg>
+                              ) },
+                              { label: "Attachments", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <path d="M6 4.5v6a2 2 0 0 0 4 0V4.25a1.75 1.75 0 0 0-3.5 0v5.5a.75.75 0 0 0 1.5 0V5" strokeLinecap="round" strokeLinejoin="round" />
+                                </svg>
+                              ) },
+                              { label: "Attachment Summary", icon: () => (
+                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
+                                  <path d="M4 3h8v10H4z" />
+                                  <path d="M4 6h8" />
+                                  <path d="M6.5 8H8" strokeLinecap="round" />
+                                  <path d="M6.5 10H9" strokeLinecap="round" />
+                                  <path d="M4 3V2h3l1 1h4v1" strokeLinecap="round" strokeLinejoin="round" />
+                                  <circle cx="11.5" cy="11.5" r=".5" fill="#a855f7" stroke="none" />
+                                </svg>
+                              ) },
+                            ].map((item) => (
+                              <button
+                                key={item.label}
+                                type="button"
+                                className="flex w-full items-center gap-3 px-4 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+                              >
+                                <span className="flex h-5 w-5 items-center justify-center text-slate-500">
+                                  {item.icon()}
+                                </span>
+                                <span>{item.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }
+                return (
+                  <button
+                    key={action.label}
+                    className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50"
+                  >
+                    {action.icon}
+                    <span>{action.label}</span>
+                  </button>
+                );
+              })}
+              {base?.tables?.[0] ? (
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateRows()}
+                  disabled={generateBulk.isPending}
+                  className="flex items-center gap-2 rounded-lg border border-transparent bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-600 transition hover:border-blue-100 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {generateBulk.isPending ? (
+                    <>
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="h-3.5 w-3.5 animate-spin"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                      >
+                        <circle cx="8" cy="8" r="6" className="opacity-20" />
+                        <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
+                      </svg>
+                      <span>Seeding rows…</span>
+                    </>
+                  ) : (
+                    <>
+                      <svg
+                        viewBox="0 0 20 20"
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                      >
+                        <path d="M4 10h12M10 4v12" />
+                      </svg>
+                      <span>Generate 100k rows</span>
+                    </>
+                  )}
+                </button>
+              ) : null}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSortOpen(false);
+                    setSearchOpen((open) => !open);
+                  }}
+                  className={`rounded-lg border border-transparent p-2 transition hover:border-slate-200 hover:bg-slate-50 ${
+                    searchOpen ? "bg-slate-100" : ""
+                  }`}
+                  title="Find in view"
+                >
                   <svg
                     viewBox="0 0 20 20"
-                    className="h-4 w-4"
+                    className="h-4 w-4 text-slate-600"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.6"
                   >
-                    <path d="M3.75 10s2.25-4.5 6.25-4.5 6.25 4.5 6.25 4.5-2.25 4.5-6.25 4.5S3.75 10 3.75 10z" />
-                    <circle cx="10" cy="10" r="1.5" />
+                    <path
+                      d="M12.5 12.5l4 4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="9" cy="9" r="5" />
                   </svg>
-                ),
-              },
-              {
-                label: "Filter",
-                icon: (
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M4 4h12l-4.5 5.25V16l-3-2V9.25L4 4z" />
-                  </svg>
-                ),
-              },
-              {
-                label: "Group",
-                icon: (
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M5 7h10M5 13h10M7 5v4m6-4v4m-6 4v4m6-4v4" />
-                  </svg>
-                ),
-              },
-              {
-                label: "Sort",
-                icon: (
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M7 4h6M7 8h4M7 12h2M11 12l2 2 2-2" />
-                  </svg>
-                ),
-              },
-              {
-                label: "Color",
-                icon: (
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M10 4a4 4 0 0 1 4 4c0 2.2-4 8-4 8s-4-5.8-4-8a4 4 0 0 1 4-4z" />
-                  </svg>
-                ),
-              },
-              {
-                label: "Share and sync",
-                icon: (
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M6 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm0 8a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm8-4a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm-6.5-.5 5-3m-5-4 5 3" />
-                  </svg>
-                ),
-              },
-            ].map((action) => (
-              <button
-                key={action.label}
-                className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50"
-              >
-                {action.icon}
-                <span>{action.label}</span>
-              </button>
-            ))}
+                </button>
+                {searchOpen ? (
+                  <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1">
+                        <input
+                          ref={searchInputRef}
+                          value={searchInput}
+                          onChange={(event) => setSearchInput(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              handleNextMatch();
+                            } else if (event.key === "ArrowUp") {
+                              event.preventDefault();
+                              handlePreviousMatch();
+                            } else if (event.key === "ArrowDown") {
+                              event.preventDefault();
+                              handleNextMatch();
+                            }
+                          }}
+                          placeholder="Find in view"
+                          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                        <span>
+                          {matchSummary.totalCells > 0
+                            ? `${Math.max(activeMatchIndex + 1, 1)} of ${matchSummary.totalCells}`
+                            : `0 of ${matchSummary.totalCells}`}
+                        </span>
+                        <div className="flex overflow-hidden rounded-md border border-slate-200">
+                          <button
+                            type="button"
+                            onClick={handlePreviousMatch}
+                            disabled={matchSummary.totalCells === 0 || activeMatchIndex <= 0}
+                            className="flex h-6 w-6 items-center justify-center bg-white text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <svg
+                              viewBox="0 0 16 16"
+                              className="h-3 w-3"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                            >
+                              <path
+                                d="m4 10 4-4 4 4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleNextMatch}
+                            disabled={
+                              matchSummary.totalCells === 0 ||
+                              activeMatchIndex >= matchSummary.totalCells - 1
+                            }
+                            className="flex h-6 w-6 items-center justify-center bg-white text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <svg
+                              viewBox="0 0 16 16"
+                              className="h-3 w-3"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                            >
+                              <path
+                                d="m4 6 4 4 4-4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCloseSearch}
+                        className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                        aria-label="Close search"
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          className="h-3.5 w-3.5"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        >
+                          <path
+                            d="m4 4 8 8m0-8L4 12"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    </div>
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      {debouncedSearch
+                        ? matchSummary.totalCells > 0
+                          ? `Found no fields and ${matchSummary.totalCells} cell${
+                              matchSummary.totalCells === 1 ? "" : "s"
+                            } (within ${matchSummary.recordCount} record${
+                              matchSummary.recordCount === 1 ? "" : "s"
+                            })`
+                          : "No matches found"
+                        : "Type to search within this view."}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           </div>
         </div>
-
-        <div className="flex-1 overflow-auto px-6 pb-6 pt-0">
+        <div className="flex-1 overflow-hidden bg-white pt-0">
           {isLoading ? (
             <p className="text-sm text-slate-500">Loading base data…</p>
           ) : isError || !base ? (
@@ -467,6 +774,10 @@ export default function BasePage() {
             <TableGrid
               tableId={base.tables[0]!.id}
               onSavingStateChange={handleSavingStateChange}
+              searchTerm={debouncedSearch}
+              activeMatchIndex={activeMatchIndex}
+              onMatchSummaryChange={setMatchSummary}
+              onActiveMatchIndexChange={setActiveMatchIndex}
             />
           )}
         </div>

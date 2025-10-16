@@ -14,9 +14,18 @@ import type { Prisma } from "@prisma/client";
 
 export type SavingStatus = "idle" | "saving" | "saved";
 
+type MatchSummary = {
+  totalCells: number;
+  recordCount: number;
+};
+
 type TableGridProps = {
   tableId: string;
   onSavingStateChange?: (status: SavingStatus) => void;
+  searchTerm: string;
+  activeMatchIndex: number;
+  onMatchSummaryChange?: (summary: MatchSummary) => void;
+  onActiveMatchIndexChange?: (index: number) => void;
 };
 
 type RowRecord = {
@@ -24,7 +33,14 @@ type RowRecord = {
   data: Record<string, unknown>;
 };
 
-export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
+export function TableGrid({
+  tableId,
+  onSavingStateChange,
+  searchTerm,
+  activeMatchIndex,
+  onMatchSummaryChange,
+  onActiveMatchIndexChange,
+}: TableGridProps) {
   const utils = api.useUtils();
   const pendingCellsRef = useRef<Set<string>>(new Set());
   const [, forcePendingUpdate] = useReducer((value: number) => value + 1, 0);
@@ -33,9 +49,22 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
     null,
   );
+  const trimmedSearch = searchTerm.trim();
+  const isSearching = trimmedSearch.length > 0;
   const queryInput = useMemo(
     () => ({ tableId, limit: 1_000 as const }),
     [tableId],
+  );
+  const searchQueryInput = useMemo(
+    () =>
+      isSearching
+        ? {
+            tableId,
+            query: trimmedSearch,
+            limit: 1_000 as const,
+          }
+        : null,
+    [isSearching, tableId, trimmedSearch],
   );
   const updateCell = api.row.updateCell.useMutation();
 
@@ -44,28 +73,77 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
     isLoading: columnsLoading,
   } = api.column.getByTableId.useQuery({ tableId });
 
-  const {
-    data: rowsPages,
-    isLoading: rowsLoading,
-    hasNextPage,
-    fetchNextPage,
-    isFetchingNextPage,
-  } = api.row.getByTableIdInfinite.useInfiniteQuery(queryInput, {
+  const defaultQuery = api.row.getByTableIdInfinite.useInfiniteQuery(queryInput, {
     getNextPageParam: (lastPage) => lastPage.nextCursor,
+    enabled: !isSearching,
   });
+
+  const searchQuery = api.row.searchRows.useInfiniteQuery(
+    searchQueryInput ?? { tableId, query: trimmedSearch, limit: 1_000 as const },
+    {
+      getNextPageParam: (lastPage) => lastPage.nextCursor,
+      enabled: isSearching && Boolean(searchQueryInput),
+    },
+  );
+
+  const rowsPages = defaultQuery.data?.pages ?? [];
+  const rowsLoading = defaultQuery.isLoading;
+  const hasNextPage = defaultQuery.hasNextPage;
+  const fetchNextPage = defaultQuery.fetchNextPage;
+  const isFetchingNextPage = defaultQuery.isFetchingNextPage;
 
   const rowsData = useMemo(
     () =>
-      rowsPages?.pages.flatMap((page) =>
+      rowsPages.flatMap((page) =>
         page.items.map((row) => ({
           id: row.id,
           data: (row.data as Record<string, unknown>) ?? {},
         })),
-      ) ?? [],
-    [rowsPages?.pages],
+      ),
+    [rowsPages],
   );
 
   const gridRows = rowsData;
+  const columnIds = useMemo(() => columns.map((column) => column.id), [columns]);
+  const normalizedSearchTerm = trimmedSearch.toLowerCase();
+
+  const matchCells = useMemo(() => {
+    if (!isSearching || !searchQuery.data) {
+      return [] as Array<{ rowId: string; columnId: string }>;
+    }
+    const matches: Array<{ rowId: string; columnId: string }> = [];
+    const columnOrder = columnIds;
+    searchQuery.data.pages.forEach((page) => {
+      page.items.forEach((row) => {
+        const rowData = (row.data as Record<string, unknown>) ?? {};
+        columnOrder.forEach((columnId) => {
+          const value = rowData[columnId];
+          if (
+            typeof value === "string" ||
+            typeof value === "number" ||
+            typeof value === "boolean"
+          ) {
+            const textValue = String(value).toLowerCase();
+            if (textValue.includes(normalizedSearchTerm)) {
+              matches.push({ rowId: row.id, columnId });
+            }
+          }
+        });
+      });
+    });
+    return matches;
+  }, [columnIds, isSearching, normalizedSearchTerm, searchQuery.data]);
+
+  const matchLookup = useMemo(() => {
+    const byRow = new Map<string, Set<string>>();
+    matchCells.forEach(({ rowId, columnId }) => {
+      if (!byRow.has(rowId)) {
+        byRow.set(rowId, new Set());
+      }
+      byRow.get(rowId)!.add(columnId);
+    });
+    return byRow;
+  }, [matchCells]);
   const [editingCell, setEditingCell] = useState<
     { rowId: string; columnId: string } | null
   >(null);
@@ -73,8 +151,6 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const [focusedCell, setFocusedCell] = useState<
     { rowId: string; columnId: string } | null
   >(null);
-
-  const columnIds = useMemo(() => columns.map((column) => column.id), [columns]);
 
   const setFocusedCellState = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
@@ -103,12 +179,22 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   }, []);
 
   const focusCell = useCallback(
-    (cell: { rowId: string; columnId: string } | null) => {
+    (
+      cell: { rowId: string; columnId: string } | null,
+      options?: { focusDom?: boolean; updateState?: boolean },
+    ) => {
       if (!cell) return;
-      setFocusedCellState(cell);
+      const shouldFocusDom = options?.focusDom ?? true;
+      const shouldUpdateState = options?.updateState ?? true;
+      if (shouldUpdateState) {
+        setFocusedCellState(cell);
+      }
       const rowIndex = gridRows.findIndex((row) => row.id === cell.rowId);
       if (rowIndex !== -1) {
         rowVirtualizerRef.current?.scrollToIndex(rowIndex, { align: "auto" });
+      }
+      if (!shouldFocusDom) {
+        return;
       }
       const key = `${cell.rowId}:${cell.columnId}`;
       const node = cellRefs.current.get(key);
@@ -135,63 +221,113 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   );
 
   useEffect(() => {
-    setEditingCell(null);
-    setEditingValue("");
-    setFocusedCellState(null);
-  }, [tableId, setFocusedCellState]);
-
-  useEffect(() => {
-    setEditingCell(null);
-    setEditingValue("");
-
-    if (columnIds.length === 0) {
-      setFocusedCellState(null);
+    if (!onMatchSummaryChange) return;
+    if (!isSearching) {
+      onMatchSummaryChange({ totalCells: 0, recordCount: 0 });
       return;
     }
-
-    let nextFocus: { rowId: string; columnId: string } | null = null;
-    setFocusedCell((current) => {
-      if (rowsData.length === 0) {
-        nextFocus = null;
-        return null;
-      }
-
-      const rowStillExists = current
-        ? rowsData.some((row) => row.id === current.rowId)
-        : false;
-      const columnStillExists = current
-        ? columnIds.includes(current.columnId)
-        : false;
-
-      if (current && rowStillExists && columnStillExists) {
-        nextFocus = current;
-        return current;
-      }
-
-      const fallback = { rowId: rowsData[0]!.id, columnId: columnIds[0]! };
-      nextFocus = fallback;
-      return fallback;
-    });
-
-    if (nextFocus) {
-      requestAnimationFrame(() => {
-        const node = cellRefs.current.get(
-          `${nextFocus!.rowId}:${nextFocus!.columnId}`,
-        );
-        node?.focus();
-      });
+    const total = matchCells.length;
+    const recordCount = matchLookup.size;
+    onMatchSummaryChange({ totalCells: total, recordCount });
+    if (total === 0) {
+      onActiveMatchIndexChange?.(-1);
+      return;
     }
-  }, [columnIds, rowsData, setFocusedCellState]);
+    if (onActiveMatchIndexChange) {
+      if (activeMatchIndex < 0 || activeMatchIndex >= total) {
+        onActiveMatchIndexChange(0);
+      }
+    }
+  }, [
+    activeMatchIndex,
+    isSearching,
+    matchCells.length,
+    matchLookup.size,
+    onActiveMatchIndexChange,
+    onMatchSummaryChange,
+  ]);
 
+  useEffect(() => {
+    if (!isSearching) return;
+    if (matchCells.length === 0) return;
+    rowVirtualizerRef.current?.scrollToIndex(0);
+  }, [isSearching, matchCells.length, trimmedSearch]);
+
+  useEffect(() => {
+    if (!isSearching) return;
+    if (matchCells.length === 0) return;
+    if (activeMatchIndex < 0 || activeMatchIndex >= matchCells.length) return;
+    const target = matchCells[activeMatchIndex];
+    if (!target) return;
+
+    let cancelled = false;
+    const ensureVisible = async () => {
+      let attempts = 0;
+      let rowIndex = gridRows.findIndex((row) => row.id === target.rowId);
+      while (!cancelled && rowIndex === -1 && hasNextPage && attempts < 50) {
+        await fetchNextPage();
+        rowIndex = gridRows.findIndex((row) => row.id === target.rowId);
+        attempts += 1;
+      }
+      if (cancelled) return;
+      if (rowIndex !== -1) {
+        focusCell(
+          { rowId: target.rowId, columnId: target.columnId },
+          { focusDom: false, updateState: false },
+        );
+        rowVirtualizerRef.current?.scrollToIndex(rowIndex, { align: "center" });
+      }
+    };
+
+    void ensureVisible();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeMatchIndex,
+    fetchNextPage,
+    focusCell,
+    gridRows,
+    hasNextPage,
+    isSearching,
+    matchCells,
+  ]);
+
+  const startEditing = useCallback(
+    (rowId: string, columnId: string) => {
+      const row = gridRows.find((item) => item.id === rowId);
+      const rawValue = row?.data[columnId];
+      const initialValue =
+        typeof rawValue === "number" || typeof rawValue === "string"
+          ? String(rawValue)
+          : "";
+      setFocusedCellState({ rowId, columnId });
+      setEditingCell({ rowId, columnId });
+      setEditingValue(initialValue);
+    },
+    [gridRows, setFocusedCellState],
+  );
+
+  const cancelEditing = useCallback(() => {
+    if (editingCell) {
+      focusCell(editingCell);
+    }
+    setEditingCell(null);
+    setEditingValue("");
+  }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
     onSuccess: async () => {
-      await utils.row.getByTableIdInfinite.invalidate(queryInput);
+      await Promise.all([
+        utils.row.getByTableIdInfinite.invalidate(queryInput),
+        utils.row.searchRows.invalidate(),
+      ]);
     },
   });
 
   const createColumn = api.column.create.useMutation({
     onSuccess: () => utils.column.getByTableId.invalidate({ tableId }),
   });
+
 
   const markCellPending = useCallback(
     (key: string) => {
@@ -217,7 +353,6 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
     },
     [forcePendingUpdate],
   );
-
   const getCellCoordinates = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
       if (!cell) return null;
@@ -278,28 +413,6 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
     });
   }, [columns.length, createColumn, tableId]);
 
-  const startEditing = useCallback(
-    (rowId: string, columnId: string) => {
-      const row = gridRows.find((item) => item.id === rowId);
-      const rawValue = row?.data[columnId];
-      const initialValue =
-        typeof rawValue === "number" || typeof rawValue === "string"
-          ? String(rawValue)
-          : "";
-      setFocusedCellState({ rowId, columnId });
-      setEditingCell({ rowId, columnId });
-      setEditingValue(initialValue);
-    },
-    [gridRows, setFocusedCellState],
-  );
-
-  const cancelEditing = useCallback(() => {
-    if (editingCell) {
-      focusCell(editingCell);
-    }
-    setEditingCell(null);
-    setEditingValue("");
-  }, [editingCell, focusCell]);
 
   const commitEditing = useCallback(
     (nextCell?: { rowId: string; columnId: string } | null) => {
@@ -363,6 +476,10 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
 
       const previousInfinite =
         utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
+      const previousSearchInfinite = searchQueryInput
+        ? utils.row.searchRows.getInfiniteData(searchQueryInput)
+        : null;
+
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (data) => {
         if (!data) return data;
         return {
@@ -387,6 +504,33 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
           })),
         };
       });
+
+      if (searchQueryInput) {
+        utils.row.searchRows.setInfiniteData(searchQueryInput, (data) => {
+          if (!data) return data;
+          return {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.map((item) => {
+                if (item.id !== rowId) return item;
+                const currentJson =
+                  (item.data as Prisma.JsonObject | null) ?? {};
+                const nextJson: Prisma.JsonObject = { ...currentJson };
+                if (valueToPersist === null) {
+                  delete nextJson[columnId];
+                } else {
+                  nextJson[columnId] = valueToPersist;
+                }
+                return {
+                  ...item,
+                  data: nextJson,
+                };
+              }),
+            })),
+          };
+        });
+      }
 
       const pendingKey = `${rowId}:${columnId}`;
       markCellPending(pendingKey);
@@ -418,6 +562,29 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                 };
               },
             );
+            if (searchQueryInput) {
+              utils.row.searchRows.setInfiniteData(
+                searchQueryInput,
+                (data) => {
+                  if (!data) return data;
+                  return {
+                    ...data,
+                    pages: data.pages.map((page) => ({
+                      ...page,
+                      items: page.items.map((item) => {
+                        if (item.id !== updatedRow.id) return item;
+                        const normalizedData =
+                          (updatedRow.data as Prisma.JsonObject | null) ?? {};
+                        return {
+                          ...item,
+                          data: normalizedData,
+                        };
+                      }),
+                    })),
+                  };
+                },
+              );
+            }
             if (remaining === 0) {
               onSavingStateChange?.("saved");
             }
@@ -426,8 +593,14 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             const remaining = clearCellPending(pendingKey);
             utils.row.getByTableIdInfinite.setInfiniteData(
               queryInput,
-              () => previousInfinite,
+              previousInfinite ?? undefined,
             );
+            if (searchQueryInput) {
+              utils.row.searchRows.setInfiniteData(
+                searchQueryInput,
+                previousSearchInfinite ?? undefined,
+              );
+            }
             if (remaining === 0) {
               onSavingStateChange?.("idle");
             } else {
@@ -436,6 +609,9 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
           },
           onSettled: () => {
             void utils.row.getByTableIdInfinite.invalidate(queryInput);
+            if (searchQueryInput) {
+              void utils.row.searchRows.invalidate(searchQueryInput);
+            }
           },
         },
       );
@@ -450,6 +626,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
       onSavingStateChange,
       setFocusedCellState,
       queryInput,
+      searchQueryInput,
       updateCell,
       utils,
     ],
@@ -511,11 +688,19 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             />
           </div>
         ),
-        cell: ({ row }) => (
-          <div className="flex h-full items-center justify-center px-2 text-xs font-medium text-slate-400">
-            {row.index + 1}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const rowMatches = matchLookup.get(row.original.id);
+          const isMatchRow = isSearching && rowMatches && rowMatches.size > 0;
+          const isActive =
+            isMatchRow &&
+            matchCells[activeMatchIndex]?.rowId === row.original.id;
+          const baseClasses =
+            "flex w-full min-h-[36px] items-center justify-center px-2 text-xs font-medium transition-colors";
+          const colorClasses = isMatchRow
+            ? "bg-amber-100 text-slate-500"
+            : "bg-white text-slate-400";
+          return <div className={`${baseClasses} ${colorClasses}`}>{row.index + 1}</div>;
+        },
       };
 
       const generated = columns.map((column) => ({
@@ -525,7 +710,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             <span>{column.name}</span>
           </div>
         ),
-        cell: ({ row }: { row: { original: RowRecord } }) => {
+        cell: ({ row }: { row: { original: RowRecord; index: number } }) => {
           const isEditable = columnIds.includes(column.id);
           const isEditing =
             editingCell?.rowId === row.original.id &&
@@ -541,6 +726,18 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
           const isFocused =
             focusedCell?.rowId === row.original.id &&
             focusedCell.columnId === column.id;
+          const rowMatches = matchLookup.get(row.original.id);
+          const cellMatches =
+            !!rowMatches && rowMatches.has(column.id) && isSearching;
+          const isActiveMatch =
+            cellMatches &&
+            matchCells[activeMatchIndex]?.rowId === row.original.id &&
+            matchCells[activeMatchIndex]?.columnId === column.id;
+          const matchStyle = cellMatches
+            ? isActiveMatch
+              ? "bg-amber-200 text-amber-900"
+              : "bg-amber-100 text-amber-800"
+            : "";
 
           if (isEditing) {
             return (
@@ -565,7 +762,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                     commitEditing(nextCell);
                   }
                 }}
-                className="w-full px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
+                className="w-full px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
               />
             );
           }
@@ -614,11 +811,13 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                   moveFocus(event.shiftKey ? "left" : "right");
                 }
               }}
-              className={`relative min-h-[44px] w-full border border-transparent px-3 pr-7 py-2 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`relative h-full min-h-[36px] w-full border border-transparent px-3 pr-7 py-1.5 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 isFocused ? "border-blue-500 ring-2 ring-blue-400 ring-offset-1" : ""
-              } ${isPending ? "opacity-70" : ""}`}
+              } ${isPending ? "opacity-70" : ""} ${matchStyle}`}
             >
-              {displayValue}
+              <span className="block truncate text-ellipsis whitespace-nowrap">
+                {displayValue}
+              </span>
               {isPending ? (
                 <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-400">
                   <svg
@@ -652,7 +851,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
             +
           </button>
         ),
-        cell: () => <div className="h-[44px]" />,
+        cell: () => <div className="h-[36px]" />,
       };
 
       return [rowNumberColumn, ...generated, addColumn];
@@ -666,15 +865,17 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
       editingCell?.columnId,
       editingCell?.rowId,
       editingValue,
-      focusCell,
       focusedCell?.columnId,
       focusedCell?.rowId,
       getAdjacentCell,
       handleAddColumn,
+      matchCells,
+      matchLookup,
       moveFocus,
       registerCellRef,
       setFocusedCellState,
       startEditing,
+      isSearching,
     ],
   );
 
@@ -689,7 +890,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const rowVirtualizer = useVirtualizer<HTMLDivElement, Element>({
     count: tableRows.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => 48,
+    estimateSize: () => 42,
     overscan: 10,
   });
 
@@ -743,11 +944,8 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
   const visibleColumns = table.getVisibleLeafColumns();
 
   return (
-    <div className="-mx-6 overflow-x-auto px-6">
-      <div
-        ref={scrollContainerRef}
-        className="max-h-[calc(100vh-260px)] overflow-y-auto"
-      >
+    <div className="h-full overflow-x-auto bg-white">
+      <div ref={scrollContainerRef} className="h-full overflow-y-auto bg-white">
         <table className="w-full border border-slate-200 bg-white text-sm text-slate-800">
           <thead className="sticky top-0 z-10 bg-white">
             {table.getHeaderGroups().map((headerGroup) => (
@@ -785,7 +983,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                   {row.getVisibleCells().map((cell) => (
                     <td
                       key={cell.id}
-                      className="border-t border-r border-slate-200 px-1 last:border-r-0"
+                      className="border-t border-r border-slate-200 p-0 last:border-r-0"
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
@@ -817,7 +1015,7 @@ export function TableGrid({ tableId, onSavingStateChange }: TableGridProps) {
                       type="button"
                       onClick={handleAddRow}
                       disabled={createRow.isPending}
-                      className="flex h-[40px] w-full items-center justify-center text-lg font-semibold text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="flex h-[36px] w-full items-center justify-center text-lg font-semibold text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
                       title="Add row"
                     >
                       +

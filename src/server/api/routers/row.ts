@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { faker } from "@faker-js/faker";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -53,6 +53,62 @@ export const rowRouter = createTRPCRouter({
         items: rows,
         nextCursor,
       };
+    }),
+
+  searchRows: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        query: z.string().min(1),
+        cursor: z
+          .object({
+            id: z.string(),
+            createdAt: z.date(),
+          })
+          .optional(),
+        limit: z.number().int().min(1).max(5_000).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const limit = input.limit ?? 1_000;
+      const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
+
+      const cursorCondition = input.cursor
+        ? Prisma.sql`
+            AND (
+              "createdAt" > ${input.cursor.createdAt}
+              OR ("createdAt" = ${input.cursor.createdAt} AND "id" > ${input.cursor.id})
+            )
+          `
+        : Prisma.empty;
+
+      const rows = await ctx.db.$queryRaw<
+        Array<{
+          id: string;
+          tableId: string;
+          data: Prisma.JsonValue;
+          createdAt: Date;
+          updatedAt: Date;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "tableId", "data", "createdAt", "updatedAt"
+        FROM "Row"
+        WHERE "tableId" = ${input.tableId}
+          AND "data"::text ILIKE ${searchTerm} ESCAPE '\\'
+          ${cursorCondition}
+        ORDER BY "createdAt" ASC, "id" ASC
+        LIMIT ${Prisma.raw(String(limit + 1))}
+      `);
+
+      let nextCursor: { id: string; createdAt: Date } | undefined;
+      if (rows.length > limit) {
+        const nextItem = rows.pop();
+        if (nextItem) {
+          nextCursor = { id: nextItem.id, createdAt: nextItem.createdAt };
+        }
+      }
+
+      return { items: rows, nextCursor };
     }),
 
   createEmptyRow: protectedProcedure
