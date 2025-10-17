@@ -143,7 +143,7 @@ export function TableGrid({
 
   // Use the active query based on whether we're searching
   const activeQuery = isSearching ? searchQuery : defaultQuery;
-  
+
   const rowsLoading = activeQuery.isLoading;
   const hasNextPage = activeQuery.hasNextPage;
   const fetchNextPage = activeQuery.fetchNextPage;
@@ -408,7 +408,8 @@ export function TableGrid({
   const createRow = api.row.createEmptyRow.useMutation({
     onMutate: async (variables) => {
       const optimisticId = `optimistic-${Date.now()}`;
-      const previous = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
+      const previous =
+        utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
         const newRowData: RowItem = {
@@ -435,7 +436,10 @@ export function TableGrid({
     },
     onError: (_err, _vars, ctx) => {
       if (ctx?.previous) {
-        utils.row.getByTableIdInfinite.setInfiniteData(queryInput, ctx.previous);
+        utils.row.getByTableIdInfinite.setInfiniteData(
+          queryInput,
+          ctx.previous,
+        );
       }
     },
     onSuccess: async (newRow, _vars, ctx) => {
@@ -445,13 +449,13 @@ export function TableGrid({
           ...p,
           items: p.items.map((it) =>
             it.id === ctx?.optimisticId
-              ? {
+              ? ({
                   id: newRow.id,
                   tableId: newRow.tableId,
                   data: newRow.data,
                   createdAt: newRow.createdAt,
                   updatedAt: newRow.updatedAt,
-                } satisfies RowItem
+                } satisfies RowItem)
               : it,
           ),
         }));
@@ -548,15 +552,18 @@ export function TableGrid({
     if (createColumn.isPending) return;
     const trimmedName = newColumnName.trim();
     const fallbackName = `Column ${columns.length + 1}`;
-    createColumn.mutate({
-      tableId,
-      name: trimmedName.length > 0 ? trimmedName : fallbackName,
-      type: newColumnType,
-    }, {
-      onError: (error) => {
-        console.error(error);
+    createColumn.mutate(
+      {
+        tableId,
+        name: trimmedName.length > 0 ? trimmedName : fallbackName,
+        type: newColumnType,
       },
-    });
+      {
+        onError: (error) => {
+          console.error(error);
+        },
+      },
+    );
     // Close immediately for an instant feel; list is already updated optimistically
     closeAddColumnModal();
   }, [
@@ -937,7 +944,7 @@ export function TableGrid({
             // This catches edge cases like server-side validation or type coercion
             // Only invalidate inactive queries to avoid triggering immediate refetch
             void utils.row.getByTableIdInfinite.invalidate(queryInput, {
-              refetchType: 'inactive',
+              refetchType: "inactive",
             });
           },
           onError: () => {
@@ -1063,11 +1070,11 @@ export function TableGrid({
         return (
           <div className="relative h-full w-full">
             <div
-              className={`pointer-events-none absolute inset-0 rounded-[6px] border transition ${
+              className={`absolute top-0 left-0 h-full w-full rounded-[8px] border transition ${
                 isSelected
                   ? "border-blue-500"
                   : isSorted
-                    ? "border-[#FFD4CC]"
+                    ? "border-[#f7e6e6]"
                     : "border-slate-200"
               }`}
             />
@@ -1081,7 +1088,7 @@ export function TableGrid({
                 isSelected
                   ? "bg-blue-50 text-blue-700"
                   : isSorted
-                    ? "bg-[#FFE9E5] text-slate-700"
+                    ? "bg-[#f7e6e6] text-slate-700"
                     : "bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -1123,7 +1130,7 @@ export function TableGrid({
           : isSelectedColumn
             ? "bg-blue-50 text-blue-700"
             : isSortedColumn
-              ? "bg-[#FFE9E5] text-slate-700"
+              ? "bg-[#f7e6e6] text-slate-700"
               : "";
         const outlineClass =
           isSelectedColumn && row.index === 0
@@ -1162,7 +1169,7 @@ export function TableGrid({
                 }`}
               />
               {validationError && (
-                <div className="absolute left-0 top-full z-50 mt-1 rounded-md border border-blue-500 bg-white px-3 py-2 text-xs text-slate-700 shadow-lg">
+                <div className="absolute top-full left-0 z-50 mt-1 rounded-md border border-blue-500 bg-white px-3 py-2 text-xs text-slate-700 shadow-lg">
                   {validationError}
                 </div>
               )}
@@ -1322,16 +1329,17 @@ export function TableGrid({
     // Guard against double fetches: check both hasNextPage and isFetchingNextPage
     if (!hasNextPage || isFetchingNextPage) return;
     if (tableRows.length === 0) return;
-    
+
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
-    
+
     // Edge case: for small tables (< 20 rows), use a percentage-based threshold
     // For larger tables, use "last 10 rows" to avoid thrashing
-    const fetchThreshold = tableRows.length < 20 
-      ? Math.floor(tableRows.length * 0.7)  // 70% for small tables
-      : Math.max(0, tableRows.length - 10); // Last 10 rows for larger tables
-    
+    const fetchThreshold =
+      tableRows.length < 20
+        ? Math.floor(tableRows.length * 0.7) // 70% for small tables
+        : Math.max(0, tableRows.length - 10); // Last 10 rows for larger tables
+
     // Only fetch when genuinely near the end
     if (lastItem.index >= fetchThreshold) {
       void fetchNextPage();
@@ -1591,7 +1599,7 @@ export function TableGrid({
                           isSelectedHeader
                             ? "border-blue-500 bg-blue-50"
                             : isSortedHeader
-                              ? "border-[#FFD4CC] bg-[#FFE9E5]"
+                              ? "border-[#f7e6e6] bg-[#f7e6e6]"
                               : "border-slate-200 bg-white"
                         }`}
                       >
@@ -1629,7 +1637,8 @@ export function TableGrid({
                         <td
                           key={cell.id}
                           className={`border p-0 first:border-l last:border-r-0 ${
-                            selectedColumnId === cell.column.id && row.index === 0
+                            selectedColumnId === cell.column.id &&
+                            row.index === 0
                               ? "border-blue-500"
                               : isSortedCell
                                 ? "border-[#FFD4CC]"

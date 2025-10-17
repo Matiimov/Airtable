@@ -78,15 +78,17 @@ export default function BasePage() {
         if (!oldData) return oldData;
         const placeholderCount = 50;
         const now = Date.now();
-        const placeholders: RowItem[] = Array.from({ length: placeholderCount })
-          .map((_, idx) => ({
-            id: `optimistic-bulk-${now}-${idx}`,
-            tableId,
-            data: {},
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          }));
-        const isDescendingSort = sortBy.length > 0 && sortBy[0]?.direction === "desc";
+        const placeholders: RowItem[] = Array.from({
+          length: placeholderCount,
+        }).map((_, idx) => ({
+          id: `optimistic-bulk-${now}-${idx}`,
+          tableId,
+          data: {},
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }));
+        const isDescendingSort =
+          sortBy.length > 0 && sortBy[0]?.direction === "desc";
         const pages = oldData.pages.map((p, idx) => {
           if (isDescendingSort && idx === 0) {
             return { ...p, items: [...placeholders, ...p.items] };
@@ -103,22 +105,32 @@ export default function BasePage() {
     },
     onError: (_err, _vars, ctx) => {
       if (ctx?.prev) {
-        utils.row.getByTableIdInfinite.setInfiniteData(ctx.queryInput, ctx.prev);
+        utils.row.getByTableIdInfinite.setInfiniteData(
+          ctx.queryInput,
+          ctx.prev,
+        );
       }
     },
     onSuccess: async (result, _variables, ctx) => {
       // Remove placeholders and refresh
-      utils.row.getByTableIdInfinite.setInfiniteData(ctx.queryInput, (oldData) => {
-        if (!oldData) return oldData;
-        type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
-        const pages = oldData.pages.map((p) => ({
-          ...p,
-          items: p.items.filter((it) => !String(it.id).startsWith("optimistic-bulk-")),
-        }));
-        return { ...oldData, pages };
-      });
+      utils.row.getByTableIdInfinite.setInfiniteData(
+        ctx.queryInput,
+        (oldData) => {
+          if (!oldData) return oldData;
+          type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
+          const pages = oldData.pages.map((p) => ({
+            ...p,
+            items: p.items.filter(
+              (it) => !String(it.id).startsWith("optimistic-bulk-"),
+            ),
+          }));
+          return { ...oldData, pages };
+        },
+      );
       await utils.row.getByTableIdInfinite.invalidate(ctx.queryInput);
-      console.info(`Generated ${result.created.toLocaleString()} rows for testing.`);
+      console.info(
+        `Generated ${result.created.toLocaleString()} rows for testing.`,
+      );
     },
   });
 
@@ -269,22 +281,61 @@ export default function BasePage() {
               />
             </svg>
           </Link>
-          <button className="flex h-10 w-10 items-center justify-center rounded-lg border border-transparent text-slate-400 transition hover:border-slate-200 hover:bg-slate-50" title="Loading">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.75v2.5m5.303.447-1.768 1.768m4.465 4.285h-2.5m-.447 5.303-1.768-1.768M12 19.25v-2.5m-5.303-.447 1.768-1.768m-4.465-4.285h2.5m.447-5.303 1.768 1.768" />
+          <button
+            className="flex h-10 w-10 items-center justify-center rounded-lg border border-transparent text-slate-400 transition hover:border-slate-200 hover:bg-slate-50"
+            title="Loading"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 4.75v2.5m5.303.447-1.768 1.768m4.465 4.285h-2.5m-.447 5.303-1.768-1.768M12 19.25v-2.5m-5.303-.447 1.768-1.768m-4.465-4.285h2.5m.447-5.303 1.768 1.768"
+              />
             </svg>
           </button>
         </div>
         <div className="space-y-4 pb-2">
-          <button className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50" title="Help">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15.75v-.75m0 0a3 3 0 0 0-1.113-2.31c-.9-.72-1.512-1.23-1.512-2.19 0-1.26 1.02-2.28 2.625-2.28 1.092 0 1.98.48 2.496 1.26m-2.964 9.27h.012" />
+          <button
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
+            title="Help"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 15.75v-.75m0 0a3 3 0 0 0-1.113-2.31c-.9-.72-1.512-1.23-1.512-2.19 0-1.26 1.02-2.28 2.625-2.28 1.092 0 1.98.48 2.496 1.26m-2.964 9.27h.012"
+              />
               <circle cx="12" cy="12" r="9" />
             </svg>
           </button>
-          <button className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50" title="Notifications">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6a3 3 0 0 0-3 3v1.05c0 .424-.133.838-.38 1.18l-.703.985A2.25 2.25 0 0 0 7.25 14h9.5a2.25 2.25 0 0 0 1.333-4.03l-.703-.986A1.95 1.95 0 0 1 17 10.05V9a3 3 0 0 0-3-3m0 0a3 3 0 0 1 3 3m-3-3V5.25m0 11.5a2.25 2.25 0 0 1-4.5 0" />
+          <button
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
+            title="Notifications"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 6a3 3 0 0 0-3 3v1.05c0 .424-.133.838-.38 1.18l-.703.985A2.25 2.25 0 0 0 7.25 14h9.5a2.25 2.25 0 0 0 1.333-4.03l-.703-.986A1.95 1.95 0 0 1 17 10.05V9a3 3 0 0 0-3-3m0 0a3 3 0 0 1 3 3m-3-3V5.25m0 11.5a2.25 2.25 0 0 1-4.5 0"
+              />
             </svg>
           </button>
           <div className="relative">
@@ -296,7 +347,7 @@ export default function BasePage() {
               {userInitial}
             </button>
             {accountMenuOpen ? (
-              <div className="absolute bottom-12 right-0 w-52 rounded-xl border border-slate-200 bg-white py-3 text-sm shadow-lg">
+              <div className="absolute right-0 bottom-12 w-52 rounded-xl border border-slate-200 bg-white py-3 text-sm shadow-lg">
                 <div className="px-4 pb-3">
                   <p className="text-base font-semibold text-slate-900">
                     {base?.user?.name ?? "Account"}
@@ -319,7 +370,7 @@ export default function BasePage() {
         </div>
       </aside>
 
-      <div className="flex-1 overflow-hidden flex flex-col">
+      <div className="flex flex-1 flex-col overflow-hidden">
         <header className="border-b border-slate-200 bg-white px-8 py-4">
           <div className="flex items-center justify-between gap-8">
             <div className="flex items-center gap-3">
@@ -436,12 +487,24 @@ export default function BasePage() {
           <div className="flex items-center justify-between text-sm text-slate-700">
             <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-rose-200 hover:bg-white">
               <span>Table 1</span>
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
                 <path d="M6 8l4 4 4-4" />
               </svg>
             </button>
             <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-rose-200 hover:bg-white">
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
                 <path d="M10 4v12" />
                 <path d="M4 10h12" />
               </svg>
@@ -451,7 +514,13 @@ export default function BasePage() {
             </button>
             <button className="ml-auto flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-rose-200 hover:bg-white">
               Tools
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
                 <path d="M6 8l4 4 4-4" />
               </svg>
             </button>
@@ -462,16 +531,34 @@ export default function BasePage() {
           <div className="flex items-center justify-between px-6 py-2 text-sm text-slate-600">
             <div className="flex items-center gap-2">
               <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
                   <path d="M5 6h10M5 10h10M5 14h10" />
                 </svg>
               </button>
               <button className="flex items-center gap-1 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
                   <path d="M4 5h8l4 5-4 5H4z" />
                 </svg>
                 <span>Grid view</span>
-                <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
                   <path d="M6 8l4 4 4-4" />
                 </svg>
               </button>
@@ -569,18 +656,19 @@ export default function BasePage() {
                     <div key={action.label} className="relative">
                       <button
                         type="button"
-                        onClick={() =>
-                          setSortOpen((open) => {
-                            const next = !open;
-                            if (next) {
-                              setSearchOpen(false);
-                            }
-                            return next;
-                          })
-                        }
+                        onClick={() => {
+                          setSearchOpen(false);
+                          if (sortBy.length > 0) {
+                            setSortOpen(false);
+                            setSortEditorOpen((open) => !open);
+                          } else {
+                            setSortEditorOpen(false);
+                            setSortOpen((open) => !open);
+                          }
+                        }}
                         className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
                           sortOpen || sortEditorOpen || sortBy.length > 0
-                            ? "bg-slate-100"
+                            ? "bg-[#f7e6e6]"
                             : ""
                         }`}
                       >
@@ -588,7 +676,7 @@ export default function BasePage() {
                         <span>{action.label}</span>
                       </button>
                       {sortOpen ? (
-                        <div className="absolute right-0 top-full z-20 mt-2 w-72 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                        <div className="absolute top-full right-0 z-20 mt-2 w-72 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                           <div className="flex items-center justify-between px-4 py-3">
                             <span className="text-[13px] font-semibold text-slate-800">
                               Sort by
@@ -598,13 +686,16 @@ export default function BasePage() {
                           <div className="space-y-0.5 py-2">
                             {columns
                               .filter(
-                                (col) => !sortBy.find((s) => s.columnId === col.id),
+                                (col) =>
+                                  !sortBy.find((s) => s.columnId === col.id),
                               )
                               .map((column) => (
                                 <button
                                   key={column.id}
                                   type="button"
-                                  onClick={() => handleSelectColumnForSort(column.id)}
+                                  onClick={() =>
+                                    handleSelectColumnForSort(column.id)
+                                  }
                                   className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
                                 >
                                   <span className="flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600">
@@ -617,35 +708,46 @@ export default function BasePage() {
                         </div>
                       ) : null}
                       {sortEditorOpen ? (
-                        <div className="absolute right-0 top-full z-20 mt-2 w-96 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                        <div className="absolute top-full right-0 z-20 mt-2 w-96 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                           <div className="flex items-center justify-between px-4 py-3">
                             <span className="text-[13px] font-semibold text-slate-800">
                               Sort by
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setSortEditorOpen(false)}
-                              className="text-slate-400 transition hover:text-slate-600"
-                            >
-                              <svg
-                                viewBox="0 0 16 16"
-                                className="h-4 w-4"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleClearSort}
+                                className="rounded-md px-2 py-1 text-[12px] text-slate-500 transition hover:bg-slate-100 hover:text-slate-700"
                               >
-                                <path
-                                  d="m4 4 8 8m0-8L4 12"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                />
-                              </svg>
-                            </button>
+                                Clear all
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSortEditorOpen(false)}
+                                className="text-slate-400 transition hover:text-slate-600"
+                              >
+                                <svg
+                                  viewBox="0 0 16 16"
+                                  className="h-4 w-4"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                >
+                                  <path
+                                    d="m4 4 8 8m0-8L4 12"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                              </button>
+                            </div>
                           </div>
                           <div className="h-px w-full bg-slate-200" />
                           <div className="space-y-2 px-4 py-3">
                             {sortBy.map((sort, _index) => {
-                              const column = columns.find((c) => c.id === sort.columnId);
+                              const column = columns.find(
+                                (c) => c.id === sort.columnId,
+                              );
                               if (!column) return null;
                               return (
                                 <div
@@ -656,7 +758,9 @@ export default function BasePage() {
                                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-[10px] font-semibold text-slate-600">
                                       {column.type === "number" ? "#" : "A"}
                                     </span>
-                                    <span className="truncate">{column.name}</span>
+                                    <span className="truncate">
+                                      {column.name}
+                                    </span>
                                   </button>
                                   <select
                                     value={sort.direction}
@@ -666,7 +770,7 @@ export default function BasePage() {
                                         e.target.value as "asc" | "desc",
                                       )
                                     }
-                                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 transition hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 transition hover:border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                                   >
                                     {column.type === "number" ? (
                                       <>
@@ -682,7 +786,9 @@ export default function BasePage() {
                                   </select>
                                   <button
                                     type="button"
-                                    onClick={() => handleRemoveSort(sort.columnId)}
+                                    onClick={() =>
+                                      handleRemoveSort(sort.columnId)
+                                    }
                                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                                   >
                                     <svg
@@ -715,7 +821,10 @@ export default function BasePage() {
                                   stroke="currentColor"
                                   strokeWidth="1.5"
                                 >
-                                  <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+                                  <path
+                                    d="M8 3v10M3 8h10"
+                                    strokeLinecap="round"
+                                  />
                                 </svg>
                                 <span>Add another sort</span>
                               </button>
@@ -773,35 +882,6 @@ export default function BasePage() {
                   )}
                 </button>
               ) : null}
-              {sortBy.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={handleClearSort}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50"
-                >
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4 text-orange-600"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  >
-                    <path d="M7 4h6M7 8h4M7 12h2M11 12l2 2 2-2" />
-                  </svg>
-                  <span className="text-orange-600 font-medium">
-                    Sorted by {sortBy.length} field{sortBy.length > 1 ? "s" : ""}
-                  </span>
-                  <svg
-                    viewBox="0 0 16 16"
-                    className="h-3 w-3 text-slate-400"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <path d="m4 4 8 8m0-8L4 12" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              ) : null}
               <div className="relative">
                 <button
                   type="button"
@@ -830,13 +910,15 @@ export default function BasePage() {
                   </svg>
                 </button>
                 {searchOpen ? (
-                  <div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
+                  <div className="absolute top-full right-0 z-20 mt-2 w-80 rounded-lg border border-slate-200 bg-white p-3 text-xs shadow-xl">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex-1">
                         <input
                           ref={searchInputRef}
                           value={searchInput}
-                          onChange={(event) => setSearchInput(event.target.value)}
+                          onChange={(event) =>
+                            setSearchInput(event.target.value)
+                          }
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
                               event.preventDefault();
