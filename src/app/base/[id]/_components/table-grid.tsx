@@ -72,7 +72,7 @@ export function TableGrid({
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 200 as const, // Reduced from 1000 to 200 for better performance
+      limit: 50 as const, // Aggressive reduction for much better performance
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
     }),
     [tableId, sortBy],
@@ -83,7 +83,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 200 as const, // Reduced from 1000 to 200 for better performance
+            limit: 50 as const, // Aggressive reduction for much better performance
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
           }
         : null,
@@ -106,7 +106,7 @@ export function TableGrid({
     searchQueryInput ?? {
       tableId,
       query: trimmedSearch,
-      limit: 200 as const, // Reduced from 1000 to 200 for better performance
+      limit: 50 as const, // Aggressive reduction for much better performance
     },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,

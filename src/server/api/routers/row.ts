@@ -36,7 +36,7 @@ export const rowRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
-      const limit = input.limit ?? 200; // Reduced from 1000 to 200
+      const limit = input.limit ?? 50; // Aggressive reduction for better performance
 
       // Unified keyset pagination for both sorted and unsorted queries
       if (input.sortBy && input.sortBy.length > 0) {
@@ -51,7 +51,7 @@ export const rowRouter = createTRPCRouter({
           return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
         });
 
-        const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "id"`;
+        const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "tableId", "id"`;
 
         const rows = await ctx.db.$queryRaw<
           Array<{
@@ -101,7 +101,7 @@ export const rowRouter = createTRPCRouter({
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
           ${input.cursor ? Prisma.sql`AND "id" > ${input.cursor}` : Prisma.empty}
-        ORDER BY "id"
+        ORDER BY "tableId", "id"
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);
 
@@ -141,17 +141,10 @@ export const rowRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
-      const limit = input.limit ?? 200; // Reduced from 1000 to 200
-      
-      // Convert search query to full-text search format
-      const tsQuery = input.query
-        .trim()
-        .split(/\s+/)
-        .map(word => word.replace(/[^\w]/g, ''))
-        .filter(word => word.length > 0)
-        .join(' & ');
+      const limit = input.limit ?? 50; // Aggressive reduction for better performance
+      const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
 
-      // Fixed keyset pagination cursor
+      // Fixed keyset pagination cursor  
       const cursorCondition = input.cursor
         ? Prisma.sql`AND "id" > ${input.cursor}`
         : Prisma.empty;
@@ -166,10 +159,10 @@ export const rowRouter = createTRPCRouter({
                 return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
               }),
               ", ",
-            )}, "id"`
-          : Prisma.sql`ORDER BY "id"`;
+            )}, "tableId", "id"`
+          : Prisma.sql`ORDER BY "tableId", "id"`;
 
-      // Use PostgreSQL full-text search for optimal performance
+      // Use ILIKE search with proper table filtering
       const rows = await ctx.db.$queryRaw<
         Array<{
           id: string;
@@ -182,7 +175,7 @@ export const rowRouter = createTRPCRouter({
         SELECT "id", "tableId", "data", "createdAt", "updatedAt"
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
-          AND to_tsvector('simple', "data"::text) @@ to_tsquery('simple', ${tsQuery})
+          AND ("data"::text) ILIKE ${searchTerm}
           ${cursorCondition}
         ${orderByClause}
         LIMIT ${Prisma.raw(String(limit + 1))}
