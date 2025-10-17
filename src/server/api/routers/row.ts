@@ -5,9 +5,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
-const isJsonObject = (
-  value: Prisma.JsonValue,
-): value is Prisma.JsonObject =>
+const isJsonObject = (value: Prisma.JsonValue): value is Prisma.JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const rowRouter = createTRPCRouter({
@@ -43,7 +41,7 @@ export const rowRouter = createTRPCRouter({
       // Unified keyset pagination for both sorted and unsorted queries
       if (input.sortBy && input.sortBy.length > 0) {
         const cursorCondition = input.cursor
-          ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})`
+          ? Prisma.sql`AND "id" > ${input.cursor}`
           : Prisma.empty;
 
         // Build optimized ORDER BY clause with JSONB expressions
@@ -53,7 +51,7 @@ export const rowRouter = createTRPCRouter({
           return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
         });
 
-        const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "tableId", "id"`;
+        const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "id"`;
 
         const rows = await ctx.db.$queryRaw<
           Array<{
@@ -79,7 +77,9 @@ export const rowRouter = createTRPCRouter({
         }
 
         const duration = performance.now() - startTime;
-        console.log(`[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows`);
+        console.log(
+          `[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows`,
+        );
 
         return {
           items: rows,
@@ -100,8 +100,8 @@ export const rowRouter = createTRPCRouter({
         SELECT "id", "tableId", "data", "createdAt", "updatedAt"
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
-          ${input.cursor ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})` : Prisma.empty}
-        ORDER BY "tableId", "id"
+          ${input.cursor ? Prisma.sql`AND "id" > ${input.cursor}` : Prisma.empty}
+        ORDER BY "id"
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);
 
@@ -112,7 +112,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
-      console.log(`[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows`);
+      console.log(
+        `[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows`,
+      );
 
       return {
         items: rows,
@@ -140,14 +142,21 @@ export const rowRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
       const limit = input.limit ?? 200; // Reduced from 1000 to 200
-      const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
+      
+      // Convert search query to full-text search format
+      const tsQuery = input.query
+        .trim()
+        .split(/\s+/)
+        .map(word => word.replace(/[^\w]/g, ''))
+        .filter(word => word.length > 0)
+        .join(' & ');
 
-      // Unified keyset pagination cursor
+      // Fixed keyset pagination cursor
       const cursorCondition = input.cursor
-        ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})`
+        ? Prisma.sql`AND "id" > ${input.cursor}`
         : Prisma.empty;
 
-      // Build ORDER BY clause based on sorting  
+      // Build ORDER BY clause based on sorting
       const orderByClause =
         input.sortBy && input.sortBy.length > 0
           ? Prisma.sql`ORDER BY ${Prisma.join(
@@ -157,10 +166,10 @@ export const rowRouter = createTRPCRouter({
                 return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
               }),
               ", ",
-            )}, "tableId", "id"`
-          : Prisma.sql`ORDER BY "tableId", "id"`;
+            )}, "id"`
+          : Prisma.sql`ORDER BY "id"`;
 
-      // Optimized JSONB search - use trigram index instead of text casting
+      // Use PostgreSQL full-text search for optimal performance
       const rows = await ctx.db.$queryRaw<
         Array<{
           id: string;
@@ -173,7 +182,7 @@ export const rowRouter = createTRPCRouter({
         SELECT "id", "tableId", "data", "createdAt", "updatedAt"
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
-          AND ("data"::text) ILIKE ${searchTerm}
+          AND to_tsvector('simple', "data"::text) @@ to_tsquery('simple', ${tsQuery})
           ${cursorCondition}
         ${orderByClause}
         LIMIT ${Prisma.raw(String(limit + 1))}
@@ -186,7 +195,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
-      console.log(`[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, query: "${input.query}"`);
+      console.log(
+        `[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, query: "${input.query}"`,
+      );
 
       return { items: rows, nextCursor };
     }),
@@ -309,7 +320,10 @@ export const rowRouter = createTRPCRouter({
 
       // Validate number column types
       if (column.type === "number" && input.value !== null) {
-        const numValue = typeof input.value === "string" ? parseFloat(input.value) : input.value;
+        const numValue =
+          typeof input.value === "string"
+            ? parseFloat(input.value)
+            : input.value;
         if (typeof numValue !== "number" || isNaN(numValue)) {
           throw new TRPCError({
             code: "BAD_REQUEST",
