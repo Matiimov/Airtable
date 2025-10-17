@@ -596,7 +596,7 @@ export default function BasePage() {
                           </div>
                           <div className="h-px w-full bg-slate-200" />
                           <div className="space-y-2 px-4 py-3">
-                            {sortBy.map((sort, index) => {
+                            {sortBy.map((sort, _index) => {
                               const column = columns.find((c) => c.id === sort.columnId);
                               if (!column) return null;
                               return (

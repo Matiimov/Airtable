@@ -107,6 +107,8 @@ export function TableGrid({
       refetchOnMount: false,
       // Set generous staleTime to prevent automatic refetches
       staleTime: 30_000, // 30 seconds
+      // Cache hygiene: garbage collect after 5 minutes to prevent memory bloat
+      gcTime: 5 * 60 * 1000, // 5 minutes
     },
   );
 
@@ -125,6 +127,8 @@ export function TableGrid({
       refetchOnMount: false,
       // Set generous staleTime to prevent automatic refetches
       staleTime: 30_000, // 30 seconds
+      // Cache hygiene: garbage collect after 5 minutes to prevent memory bloat
+      gcTime: 5 * 60 * 1000, // 5 minutes
     },
   );
 
@@ -421,10 +425,11 @@ export function TableGrid({
         } else {
           // Ascending or no sort: add to end of last page
           const lastPageIndex = updatedPages.length - 1;
-          if (lastPageIndex >= 0 && updatedPages[lastPageIndex]) {
+          const lastPage = updatedPages[lastPageIndex];
+          if (lastPageIndex >= 0 && lastPage) {
             updatedPages[lastPageIndex] = {
-              ...updatedPages[lastPageIndex]!,
-              items: [...updatedPages[lastPageIndex]!.items, newRowData],
+              ...lastPage,
+              items: [...lastPage.items, newRowData],
             };
           } else if (updatedPages[0]) {
             // Fallback: if no pages, add to first page
@@ -875,10 +880,11 @@ export function TableGrid({
             }
           },
           onSettled: () => {
-            // Light revalidation: refetch only first page to heal any drift from server normalization
+            // Light revalidation: mark as stale to heal any drift from server normalization
             // This catches edge cases like server-side validation or type coercion
+            // Only invalidate inactive queries to avoid triggering immediate refetch
             void utils.row.getByTableIdInfinite.invalidate(queryInput, {
-              refetchType: 'none', // Don't auto-refetch, just mark as stale
+              refetchType: 'inactive',
             });
           },
           onError: () => {
@@ -1224,6 +1230,8 @@ export function TableGrid({
     handleColumnSelect,
     selectedColumnId,
     openColumnEditor,
+    sortBy,
+    validationError,
   ]);
 
   const table = useReactTable({

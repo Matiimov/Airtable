@@ -77,7 +77,9 @@ export const rowRouter = createTRPCRouter({
         }
 
         const duration = performance.now() - startTime;
-        if (process.env.NODE_ENV !== 'production') {
+        // Sample 5% of production requests for real-world metrics
+        const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+        if (shouldLog) {
           const payloadSize = JSON.stringify(rows).length;
           console.log(
             `[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload`,
@@ -115,7 +117,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
-      if (process.env.NODE_ENV !== 'production') {
+      // Sample 5% of production requests for real-world metrics
+      const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+      if (shouldLog) {
         const payloadSize = JSON.stringify(rows).length;
         console.log(
           `[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload`,
@@ -194,7 +198,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
-      if (process.env.NODE_ENV !== 'production') {
+      // Sample 5% of production requests for real-world metrics
+      const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+      if (shouldLog) {
         const payloadSize = JSON.stringify(rows).length;
         console.log(
           `[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload, query: "${input.query}"`,
