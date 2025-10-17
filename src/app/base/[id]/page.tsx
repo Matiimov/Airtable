@@ -28,6 +28,12 @@ export default function BasePage() {
     },
   );
 
+  const tableId = base?.tables?.[0]?.id;
+  const { data: columns = [] } = api.column.getByTableId.useQuery(
+    { tableId: tableId ?? "" },
+    { enabled: !!tableId },
+  );
+
   const baseName = base?.name ?? "Untitled Base";
   const baseInitials = baseName.slice(0, 2).toUpperCase();
   const userInitial =
@@ -47,6 +53,13 @@ export default function BasePage() {
   });
   const [activeMatchIndex, setActiveMatchIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [sortBy, setSortBy] = useState<
+    Array<{
+      columnId: string;
+      direction: "asc" | "desc";
+    }>
+  >([]);
+  const [sortEditorOpen, setSortEditorOpen] = useState(false);
   const generateBulk = api.row.generateBulk.useMutation({
     onSuccess: async (result, variables) => {
       await utils.row.getByTableIdInfinite.invalidate({
@@ -129,10 +142,61 @@ export default function BasePage() {
 
   const handleNextMatch = useCallback(() => {
     if (matchSummary.totalCells === 0) return;
-    setActiveMatchIndex((prev) =>
-      Math.min(matchSummary.totalCells - 1, prev + 1),
-    );
+    setActiveMatchIndex((prev) => {
+      // Loop back to first match if at the end
+      if (prev >= matchSummary.totalCells - 1) {
+        return 0;
+      }
+      return prev + 1;
+    });
   }, [matchSummary.totalCells]);
+
+  const handlePreviousMatchWithLoop = useCallback(() => {
+    if (matchSummary.totalCells === 0) return;
+    setActiveMatchIndex((prev) => {
+      // Loop to last match if at the beginning
+      if (prev <= 0) {
+        return matchSummary.totalCells - 1;
+      }
+      return prev - 1;
+    });
+  }, [matchSummary.totalCells]);
+
+  const handleClearSort = useCallback(() => {
+    setSortBy([]);
+    setSortOpen(false);
+    setSortEditorOpen(false);
+  }, []);
+
+  const handleSelectColumnForSort = useCallback(
+    (columnId: string) => {
+      setSortOpen(false);
+      setSortEditorOpen(true);
+      // Add column if not already in sort list
+      if (!sortBy.find((s) => s.columnId === columnId)) {
+        setSortBy([...sortBy, { columnId, direction: "asc" }]);
+      }
+    },
+    [sortBy],
+  );
+
+  const handleUpdateSortDirection = useCallback(
+    (columnId: string, direction: "asc" | "desc") => {
+      setSortBy((prev) =>
+        prev.map((s) => (s.columnId === columnId ? { ...s, direction } : s)),
+      );
+    },
+    [],
+  );
+
+  const handleRemoveSort = useCallback((columnId: string) => {
+    setSortBy((prev) => prev.filter((s) => s.columnId !== columnId));
+  }, []);
+
+  const handleAddAnotherSort = useCallback(() => {
+    setSortEditorOpen(false);
+    setSortOpen(true);
+  }, []);
 
   return (
     <main className="flex min-h-screen bg-[#f5f7fb]">
@@ -467,7 +531,9 @@ export default function BasePage() {
                           })
                         }
                         className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
-                          sortOpen ? "bg-slate-100" : ""
+                          sortOpen || sortEditorOpen || sortBy.length > 0
+                            ? "bg-slate-100"
+                            : ""
                         }`}
                       >
                         {action.icon}
@@ -475,95 +541,137 @@ export default function BasePage() {
                       </button>
                       {sortOpen ? (
                         <div className="absolute right-0 top-full z-20 mt-2 w-72 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
-                          <div className="flex items-center justify-between px-4 py-3 text-[13px] font-semibold text-slate-800">
-                            <span className="flex items-center gap-2">
+                          <div className="flex items-center justify-between px-4 py-3">
+                            <span className="text-[13px] font-semibold text-slate-800">
                               Sort by
-                              <svg
-                                viewBox="0 0 16 16"
-                                className="h-3.5 w-3.5 text-slate-400"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                              >
-                                <circle cx="8" cy="8" r="6" />
-                                <path d="M8 5.25v3.5" strokeLinecap="round" />
-                                <circle cx="8" cy="10.75" r=".6" fill="currentColor" stroke="none" />
-                              </svg>
                             </span>
                           </div>
                           <div className="h-px w-full bg-slate-200" />
-                          <div className="px-4 pb-2 pt-1">
-                            <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[13px] leading-5 text-slate-500">
+                          <div className="space-y-0.5 py-2">
+                            {columns
+                              .filter(
+                                (col) => !sortBy.find((s) => s.columnId === col.id),
+                              )
+                              .map((column) => (
+                                <button
+                                  key={column.id}
+                                  type="button"
+                                  onClick={() => handleSelectColumnForSort(column.id)}
+                                  className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+                                >
+                                  <span className="flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-slate-50 text-[10px] font-semibold text-slate-600">
+                                    {column.type === "number" ? "#" : "A"}
+                                  </span>
+                                  <span>{column.name}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      {sortEditorOpen ? (
+                        <div className="absolute right-0 top-full z-20 mt-2 w-96 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                          <div className="flex items-center justify-between px-4 py-3">
+                            <span className="text-[13px] font-semibold text-slate-800">
+                              Sort by
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSortEditorOpen(false)}
+                              className="text-slate-400 transition hover:text-slate-600"
+                            >
                               <svg
                                 viewBox="0 0 16 16"
                                 className="h-4 w-4"
                                 fill="none"
                                 stroke="currentColor"
-                                strokeWidth="1.3"
+                                strokeWidth="1.5"
                               >
-                                <path d="M10.5 10.5 13 13" strokeLinecap="round" strokeLinejoin="round" />
-                                <circle cx="7.5" cy="7.5" r="4.5" />
+                                <path
+                                  d="m4 4 8 8m0-8L4 12"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
                               </svg>
-                              <span>Find a field</span>
-                            </div>
+                            </button>
                           </div>
-                          <div className="space-y-0.5 py-1">
-                            {[
-                              { label: "Name", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <path d="M8 3.5v9" strokeLinecap="round" />
-                                  <path d="M5 6.5H3.75A.75.75 0 0 1 3 5.75V4.5A.75.75 0 0 1 3.75 3H12.25A.75.75 0 0 1 13 3.75v1.5a.75.75 0 0 1-.75.75H11" strokeLinecap="round" strokeLinejoin="round" />
-                                  <path d="M5 9.5h6" strokeLinecap="round" />
-                                </svg>
-                              ) },
-                              { label: "Notes", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <path d="M4.5 3.5h7" strokeLinecap="round" />
-                                  <path d="M4.5 6h7" strokeLinecap="round" />
-                                  <path d="M4.5 8.5h7" strokeLinecap="round" />
-                                  <path d="M4.5 11h4" strokeLinecap="round" />
-                                  <rect x="3" y="2.5" width="10" height="11" rx="1.25" />
-                                </svg>
-                              ) },
-                              { label: "Assignee", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <circle cx="8" cy="5.5" r="2.5" />
-                                  <path d="M3.5 12.5c.5-1.9 2.27-3.25 4.5-3.25s4 .75 4.5 3.25" strokeLinecap="round" />
-                                </svg>
-                              ) },
-                              { label: "Status", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <circle cx="8" cy="5.5" r="2.5" />
-                                  <path d="M4 11h8" strokeLinecap="round" />
-                                </svg>
-                              ) },
-                              { label: "Attachments", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <path d="M6 4.5v6a2 2 0 0 0 4 0V4.25a1.75 1.75 0 0 0-3.5 0v5.5a.75.75 0 0 0 1.5 0V5" strokeLinecap="round" strokeLinejoin="round" />
-                                </svg>
-                              ) },
-                              { label: "Attachment Summary", icon: () => (
-                                <svg viewBox="0 0 16 16" className="h-4 w-4 text-slate-500" fill="none" stroke="currentColor" strokeWidth="1.3">
-                                  <path d="M4 3h8v10H4z" />
-                                  <path d="M4 6h8" />
-                                  <path d="M6.5 8H8" strokeLinecap="round" />
-                                  <path d="M6.5 10H9" strokeLinecap="round" />
-                                  <path d="M4 3V2h3l1 1h4v1" strokeLinecap="round" strokeLinejoin="round" />
-                                  <circle cx="11.5" cy="11.5" r=".5" fill="#a855f7" stroke="none" />
-                                </svg>
-                              ) },
-                            ].map((item) => (
+                          <div className="h-px w-full bg-slate-200" />
+                          <div className="space-y-2 px-4 py-3">
+                            {sortBy.map((sort, index) => {
+                              const column = columns.find((c) => c.id === sort.columnId);
+                              if (!column) return null;
+                              return (
+                                <div
+                                  key={sort.columnId}
+                                  className="flex items-center gap-2"
+                                >
+                                  <button className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-[13px] text-slate-700">
+                                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-slate-200 bg-white text-[10px] font-semibold text-slate-600">
+                                      {column.type === "number" ? "#" : "A"}
+                                    </span>
+                                    <span className="truncate">{column.name}</span>
+                                  </button>
+                                  <select
+                                    value={sort.direction}
+                                    onChange={(e) =>
+                                      handleUpdateSortDirection(
+                                        sort.columnId,
+                                        e.target.value as "asc" | "desc",
+                                      )
+                                    }
+                                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[13px] text-slate-700 transition hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                                  >
+                                    {column.type === "number" ? (
+                                      <>
+                                        <option value="asc">1 → 9</option>
+                                        <option value="desc">9 → 1</option>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <option value="asc">A → Z</option>
+                                        <option value="desc">Z → A</option>
+                                      </>
+                                    )}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveSort(sort.columnId)}
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                  >
+                                    <svg
+                                      viewBox="0 0 16 16"
+                                      className="h-4 w-4"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.5"
+                                    >
+                                      <path
+                                        d="m4 4 8 8m0-8L4 12"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                      />
+                                    </svg>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                            {sortBy.length < columns.length && (
                               <button
-                                key={item.label}
                                 type="button"
-                                className="flex w-full items-center gap-3 px-4 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+                                onClick={handleAddAnotherSort}
+                                className="flex items-center gap-2 px-3 py-2 text-[13px] text-blue-600 transition hover:text-blue-700"
                               >
-                                <span className="flex h-5 w-5 items-center justify-center text-slate-500">
-                                  {item.icon()}
-                                </span>
-                                <span>{item.label}</span>
+                                <svg
+                                  viewBox="0 0 16 16"
+                                  className="h-4 w-4"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                >
+                                  <path d="M8 3v10M3 8h10" strokeLinecap="round" />
+                                </svg>
+                                <span>Add another sort</span>
                               </button>
-                            ))}
+                            )}
                           </div>
                         </div>
                       ) : null}
@@ -615,6 +723,35 @@ export default function BasePage() {
                       <span>Generate 100k rows</span>
                     </>
                   )}
+                </button>
+              ) : null}
+              {sortBy.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={handleClearSort}
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 transition hover:bg-slate-50"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    className="h-4 w-4 text-orange-600"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  >
+                    <path d="M7 4h6M7 8h4M7 12h2M11 12l2 2 2-2" />
+                  </svg>
+                  <span className="text-orange-600 font-medium">
+                    Sorted by {sortBy.length} field{sortBy.length > 1 ? "s" : ""}
+                  </span>
+                  <svg
+                    viewBox="0 0 16 16"
+                    className="h-3 w-3 text-slate-400"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  >
+                    <path d="m4 4 8 8m0-8L4 12" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </button>
               ) : null}
               <div className="relative">
@@ -677,8 +814,8 @@ export default function BasePage() {
                         <div className="flex overflow-hidden rounded-md border border-slate-200">
                           <button
                             type="button"
-                            onClick={handlePreviousMatch}
-                            disabled={matchSummary.totalCells === 0 || activeMatchIndex <= 0}
+                            onClick={handlePreviousMatchWithLoop}
+                            disabled={matchSummary.totalCells === 0}
                             className="flex h-6 w-6 items-center justify-center bg-white text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <svg
@@ -698,10 +835,7 @@ export default function BasePage() {
                           <button
                             type="button"
                             onClick={handleNextMatch}
-                            disabled={
-                              matchSummary.totalCells === 0 ||
-                              activeMatchIndex >= matchSummary.totalCells - 1
-                            }
+                            disabled={matchSummary.totalCells === 0}
                             className="flex h-6 w-6 items-center justify-center bg-white text-slate-500 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <svg
@@ -778,6 +912,7 @@ export default function BasePage() {
               activeMatchIndex={activeMatchIndex}
               onMatchSummaryChange={setMatchSummary}
               onActiveMatchIndexChange={setActiveMatchIndex}
+              sortBy={sortBy}
             />
           )}
         </div>

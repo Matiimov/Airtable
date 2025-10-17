@@ -113,6 +113,9 @@ model Row {
   updatedAt DateTime @updatedAt
 
   @@index([tableId, createdAt])
+  @@index([tableId, id])
+  // GIN index for JSONB search operations
+  @@index([data], type: Gin)
 }
 
 model View {

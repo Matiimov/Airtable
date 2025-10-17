@@ -33,6 +33,7 @@ type TableGridProps = {
   activeMatchIndex: number;
   onMatchSummaryChange?: (summary: MatchSummary) => void;
   onActiveMatchIndexChange?: (index: number) => void;
+  sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
 };
 
 type RowRecord = {
@@ -56,6 +57,7 @@ export function TableGrid({
   activeMatchIndex,
   onMatchSummaryChange,
   onActiveMatchIndexChange,
+  sortBy = [],
 }: TableGridProps) {
   const utils = api.useUtils();
   const pendingCellsRef = useRef<Set<string>>(new Set());
@@ -68,8 +70,12 @@ export function TableGrid({
   const trimmedSearch = searchTerm.trim();
   const isSearching = trimmedSearch.length > 0;
   const queryInput = useMemo(
-    () => ({ tableId, limit: 1_000 as const }),
-    [tableId],
+    () => ({
+      tableId,
+      limit: 200 as const, // Reduced from 1000 to 200 for better performance
+      ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
+    }),
+    [tableId, sortBy],
   );
   const searchQueryInput = useMemo(
     () =>
@@ -77,10 +83,11 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 1_000 as const,
+            limit: 200 as const, // Reduced from 1000 to 200 for better performance
+            ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
           }
         : null,
-    [isSearching, tableId, trimmedSearch],
+    [isSearching, tableId, trimmedSearch, sortBy],
   );
   const updateCell = api.row.updateCell.useMutation();
 
@@ -99,7 +106,7 @@ export function TableGrid({
     searchQueryInput ?? {
       tableId,
       query: trimmedSearch,
-      limit: 1_000 as const,
+      limit: 200 as const, // Reduced from 1000 to 200 for better performance
     },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
@@ -107,20 +114,23 @@ export function TableGrid({
     },
   );
 
-  const rowsLoading = defaultQuery.isLoading;
-  const hasNextPage = defaultQuery.hasNextPage;
-  const fetchNextPage = defaultQuery.fetchNextPage;
-  const isFetchingNextPage = defaultQuery.isFetchingNextPage;
+  // Use the active query based on whether we're searching
+  const activeQuery = isSearching ? searchQuery : defaultQuery;
+  
+  const rowsLoading = activeQuery.isLoading;
+  const hasNextPage = activeQuery.hasNextPage;
+  const fetchNextPage = activeQuery.fetchNextPage;
+  const isFetchingNextPage = activeQuery.isFetchingNextPage;
 
   const rowsData = useMemo(
     () =>
-      (defaultQuery.data?.pages ?? []).flatMap((page) =>
+      (activeQuery.data?.pages ?? []).flatMap((page) =>
         page.items.map((row) => ({
           id: row.id,
           data: (row.data as Record<string, unknown>) ?? {},
         })),
       ),
-    [defaultQuery.data],
+    [activeQuery.data],
   );
 
   const gridRows = rowsData;
@@ -172,6 +182,7 @@ export function TableGrid({
     columnId: string;
   } | null>(null);
   const [editingValue, setEditingValue] = useState("");
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [focusedCell, setFocusedCell] = useState<{
     rowId: string;
     columnId: string;
@@ -354,6 +365,7 @@ export function TableGrid({
       setFocusedCellState({ rowId, columnId });
       setEditingCell({ rowId, columnId });
       setEditingValue(initialValue);
+      setValidationError(null);
     },
     [gridRows, setFocusedCellState],
   );
@@ -364,6 +376,7 @@ export function TableGrid({
     }
     setEditingCell(null);
     setEditingValue("");
+    setValidationError(null);
   }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
     onSuccess: async () => {
@@ -626,7 +639,18 @@ export function TableGrid({
       if (!currentRow) {
         setEditingCell(null);
         setEditingValue("");
+        setValidationError(null);
         return;
+      }
+
+      // Validate number columns
+      const column = columns.find((col) => col.id === columnId);
+      if (column?.type === "number" && editingValue.trim().length > 0) {
+        const numValue = parseFloat(editingValue.trim());
+        if (isNaN(numValue)) {
+          setValidationError("Please enter a number");
+          return;
+        }
       }
 
       const previousRawValue = currentRow.data[columnId];
@@ -666,9 +690,11 @@ export function TableGrid({
         setFocusedCellState(nextCell);
         setEditingCell(nextCell);
         setEditingValue(nextValue);
+        setValidationError(null);
       } else {
         setEditingCell(null);
         setEditingValue("");
+        setValidationError(null);
         focusCell(currentCell);
       }
 
@@ -818,6 +844,7 @@ export function TableGrid({
     },
     [
       clearCellPending,
+      columns,
       editingCell,
       editingValue,
       focusCell,
@@ -907,13 +934,16 @@ export function TableGrid({
       id: column.id,
       header: () => {
         const isSelected = selectedColumnId === column.id;
+        const isSorted = sortBy?.some((s) => s.columnId === column.id);
         return (
           <div className="relative h-full w-full">
             <div
               className={`pointer-events-none absolute inset-0 rounded-[6px] border transition ${
                 isSelected
-                  ? "border-blue-500 shadow-[0_0_0_2px_rgba(59,130,246,0.2)]"
-                  : "border-slate-200"
+                  ? "border-blue-500"
+                  : isSorted
+                    ? "border-[#FFD4CC]"
+                    : "border-slate-200"
               }`}
             />
             <button
@@ -925,7 +955,9 @@ export function TableGrid({
               className={`relative z-10 flex h-full w-full items-center gap-2 rounded-[6px] px-3 py-2 text-[11px] font-semibold tracking-wide uppercase transition focus:ring-2 focus:ring-blue-400 focus:outline-none ${
                 isSelected
                   ? "bg-blue-50 text-blue-700"
-                  : "bg-white text-slate-600 hover:bg-slate-100"
+                  : isSorted
+                    ? "bg-[#FFE9E5] text-slate-700"
+                    : "bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
               <ColumnTypeIcon type={column.type} />
@@ -958,13 +990,16 @@ export function TableGrid({
           matchCells[activeMatchIndex]?.rowId === row.original.id &&
           matchCells[activeMatchIndex]?.columnId === column.id;
         const isSelectedColumn = selectedColumnId === column.id;
+        const isSortedColumn = sortBy?.some((s) => s.columnId === column.id);
         const matchStyle = cellMatches
           ? isActiveMatch
             ? "bg-amber-200 text-amber-900"
             : "bg-amber-100 text-amber-800"
           : isSelectedColumn
             ? "bg-blue-50 text-blue-700"
-            : "";
+            : isSortedColumn
+              ? "bg-[#FFE9E5] text-slate-700"
+              : "";
         const outlineClass =
           isSelectedColumn && row.index === 0
             ? "outline outline-2 outline-blue-500 outline-offset-[-2px]"
@@ -972,29 +1007,41 @@ export function TableGrid({
 
         if (isEditing) {
           return (
-            <input
-              autoFocus
-              ref={(node) => registerCellRef(cellKey, node)}
-              value={editingValue}
-              onChange={(event) => setEditingValue(event.target.value)}
-              onBlur={() => commitEditing(null)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  commitEditing(null);
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  cancelEditing();
-                } else if (event.key === "Tab") {
-                  event.preventDefault();
-                  const nextCell = getAdjacentCell(
-                    event.shiftKey ? "prev" : "next",
-                  );
-                  commitEditing(nextCell);
-                }
-              }}
-              className="w-full px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200"
-            />
+            <div className="relative w-full">
+              <input
+                autoFocus
+                ref={(node) => registerCellRef(cellKey, node)}
+                value={editingValue}
+                onChange={(event) => {
+                  setEditingValue(event.target.value);
+                  setValidationError(null);
+                }}
+                onBlur={() => commitEditing(null)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitEditing(null);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    cancelEditing();
+                  } else if (event.key === "Tab") {
+                    event.preventDefault();
+                    const nextCell = getAdjacentCell(
+                      event.shiftKey ? "prev" : "next",
+                    );
+                    commitEditing(nextCell);
+                  }
+                }}
+                className={`w-full px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 ${
+                  validationError ? "border-b-2 border-b-blue-500" : ""
+                }`}
+              />
+              {validationError && (
+                <div className="absolute left-0 top-full z-50 mt-1 rounded-md border border-blue-500 bg-white px-3 py-2 text-xs text-slate-700 shadow-lg">
+                  {validationError}
+                </div>
+              )}
+            </div>
           );
         }
 
@@ -1173,6 +1220,17 @@ export function TableGrid({
     return (
       <div className="flex min-h-32 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
         No columns yet.
+      </div>
+    );
+  }
+
+  if (isSearching && !rowsLoading && gridRows.length === 0) {
+    return (
+      <div className="flex min-h-32 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 text-center">
+        <p className="text-sm font-medium text-slate-700">No results found</p>
+        <p className="mt-1 text-xs text-slate-500">
+          No rows match &quot;{trimmedSearch}&quot;
+        </p>
       </div>
     );
   }
@@ -1387,13 +1445,18 @@ export function TableGrid({
                   {headerGroup.headers.map((header) => {
                     const isSelectedHeader =
                       selectedColumnId === header.column.id;
+                    const isSortedHeader = sortBy?.some(
+                      (s) => s.columnId === header.column.id,
+                    );
                     return (
                       <th
                         key={header.id}
                         className={`border p-0 text-left align-middle first:border-l last:border-r-0 ${
                           isSelectedHeader
                             ? "border-blue-500 bg-blue-50"
-                            : "border-slate-200 bg-white"
+                            : isSortedHeader
+                              ? "border-[#FFD4CC] bg-[#FFE9E5]"
+                              : "border-slate-200 bg-white"
                         }`}
                       >
                         {flexRender(
@@ -1422,21 +1485,28 @@ export function TableGrid({
                 if (!row) return null;
                 return (
                   <tr key={row.id} data-index={virtualRow.index}>
-                    {row.getVisibleCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={`border border-slate-200 p-0 first:border-l last:border-r-0 ${
-                          selectedColumnId === cell.column.id && row.index === 0
-                            ? "border-blue-500"
-                            : ""
-                        }`}
-                      >
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </td>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      const isSortedCell = sortBy?.some(
+                        (s) => s.columnId === cell.column.id,
+                      );
+                      return (
+                        <td
+                          key={cell.id}
+                          className={`border p-0 first:border-l last:border-r-0 ${
+                            selectedColumnId === cell.column.id && row.index === 0
+                              ? "border-blue-500"
+                              : isSortedCell
+                                ? "border-[#FFD4CC]"
+                                : "border-slate-200"
+                          }`}
+                        >
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext(),
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}

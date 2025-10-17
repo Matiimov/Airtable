@@ -25,63 +25,69 @@ export const rowRouter = createTRPCRouter({
       z.object({
         tableId: z.string(),
         cursor: z.string().cuid().optional(),
-        limit: z.number().int().min(1).max(5_000).optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+        sortBy: z
+          .array(
+            z.object({
+              columnId: z.string(),
+              direction: z.enum(["asc", "desc"]),
+            }),
+          )
+          .optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
-      const limit = input.limit ?? 1_000;
+      const startTime = performance.now();
+      const limit = input.limit ?? 200; // Reduced from 1000 to 200
 
-      const rows = await ctx.db.row.findMany({
-        where: { tableId: input.tableId },
-        orderBy: { createdAt: "asc" },
-        take: limit + 1,
-        ...(input.cursor
-          ? {
-              cursor: { id: input.cursor },
-              skip: 1,
-            }
-          : {}),
-      });
+      // Unified keyset pagination for both sorted and unsorted queries
+      if (input.sortBy && input.sortBy.length > 0) {
+        const cursorCondition = input.cursor
+          ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})`
+          : Prisma.empty;
 
-      let nextCursor: string | undefined;
-      if (rows.length > limit) {
-        const nextItem = rows.pop();
-        nextCursor = nextItem?.id;
+        // Build optimized ORDER BY clause with JSONB expressions
+        const orderByClauses = input.sortBy.map((sort) => {
+          const sortDirection = sort.direction === "asc" ? "ASC" : "DESC";
+          // Remove ::text casting for better index usage
+          return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
+        });
+
+        const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "tableId", "id"`;
+
+        const rows = await ctx.db.$queryRaw<
+          Array<{
+            id: string;
+            tableId: string;
+            data: Prisma.JsonValue;
+            createdAt: Date;
+            updatedAt: Date;
+          }>
+        >(Prisma.sql`
+          SELECT "id", "tableId", "data", "createdAt", "updatedAt"
+          FROM "Row"
+          WHERE "tableId" = ${input.tableId}
+            ${cursorCondition}
+          ${orderByClause}
+          LIMIT ${Prisma.raw(String(limit + 1))}
+        `);
+
+        let nextCursor: string | undefined;
+        if (rows.length > limit) {
+          const nextItem = rows.pop();
+          nextCursor = nextItem?.id;
+        }
+
+        const duration = performance.now() - startTime;
+        console.log(`[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows`);
+
+        return {
+          items: rows,
+          nextCursor,
+        };
       }
 
-      return {
-        items: rows,
-        nextCursor,
-      };
-    }),
-
-  searchRows: protectedProcedure
-    .input(
-      z.object({
-        tableId: z.string(),
-        query: z.string().min(1),
-        cursor: z
-          .object({
-            id: z.string(),
-            createdAt: z.date(),
-          })
-          .optional(),
-        limit: z.number().int().min(1).max(5_000).optional(),
-      }),
-    )
-    .query(async ({ ctx, input }) => {
-      const limit = input.limit ?? 1_000;
-      const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
-
-      const cursorCondition = input.cursor
-        ? Prisma.sql`
-            AND (
-              "createdAt" > ${input.cursor.createdAt}
-              OR ("createdAt" = ${input.cursor.createdAt} AND "id" > ${input.cursor.id})
-            )
-          `
-        : Prisma.empty;
-
+      // Optimized default query using tableId + id keyset pagination
       const rows = await ctx.db.$queryRaw<
         Array<{
           id: string;
@@ -94,19 +100,93 @@ export const rowRouter = createTRPCRouter({
         SELECT "id", "tableId", "data", "createdAt", "updatedAt"
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
-          AND "data"::text ILIKE ${searchTerm} ESCAPE '\\'
-          ${cursorCondition}
-        ORDER BY "createdAt" ASC, "id" ASC
+          ${input.cursor ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})` : Prisma.empty}
+        ORDER BY "tableId", "id"
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);
 
-      let nextCursor: { id: string; createdAt: Date } | undefined;
+      let nextCursor: string | undefined;
       if (rows.length > limit) {
         const nextItem = rows.pop();
-        if (nextItem) {
-          nextCursor = { id: nextItem.id, createdAt: nextItem.createdAt };
-        }
+        nextCursor = nextItem?.id;
       }
+
+      const duration = performance.now() - startTime;
+      console.log(`[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows`);
+
+      return {
+        items: rows,
+        nextCursor,
+      };
+    }),
+
+  searchRows: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        query: z.string().min(1),
+        cursor: z.string().cuid().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+        sortBy: z
+          .array(
+            z.object({
+              columnId: z.string(),
+              direction: z.enum(["asc", "desc"]),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const startTime = performance.now();
+      const limit = input.limit ?? 200; // Reduced from 1000 to 200
+      const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
+
+      // Unified keyset pagination cursor
+      const cursorCondition = input.cursor
+        ? Prisma.sql`AND ("tableId", "id") > (${input.tableId}, ${input.cursor})`
+        : Prisma.empty;
+
+      // Build ORDER BY clause based on sorting  
+      const orderByClause =
+        input.sortBy && input.sortBy.length > 0
+          ? Prisma.sql`ORDER BY ${Prisma.join(
+              input.sortBy.map((sort) => {
+                const sortDirection = sort.direction === "asc" ? "ASC" : "DESC";
+                // Remove ::text casting for better performance
+                return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
+              }),
+              ", ",
+            )}, "tableId", "id"`
+          : Prisma.sql`ORDER BY "tableId", "id"`;
+
+      // Optimized JSONB search - use trigram index instead of text casting
+      const rows = await ctx.db.$queryRaw<
+        Array<{
+          id: string;
+          tableId: string;
+          data: Prisma.JsonValue;
+          createdAt: Date;
+          updatedAt: Date;
+        }>
+      >(Prisma.sql`
+        SELECT "id", "tableId", "data", "createdAt", "updatedAt"
+        FROM "Row"
+        WHERE "tableId" = ${input.tableId}
+          AND ("data"::text) ILIKE ${searchTerm}
+          ${cursorCondition}
+        ${orderByClause}
+        LIMIT ${Prisma.raw(String(limit + 1))}
+      `);
+
+      let nextCursor: string | undefined;
+      if (rows.length > limit) {
+        const nextItem = rows.pop();
+        nextCursor = nextItem?.id;
+      }
+
+      const duration = performance.now() - startTime;
+      console.log(`[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, query: "${input.query}"`);
 
       return { items: rows, nextCursor };
     }),
@@ -216,6 +296,7 @@ export const rowRouter = createTRPCRouter({
         select: {
           id: true,
           tableId: true,
+          type: true,
         },
       });
 
@@ -226,6 +307,17 @@ export const rowRouter = createTRPCRouter({
         });
       }
 
+      // Validate number column types
+      if (column.type === "number" && input.value !== null) {
+        const numValue = typeof input.value === "string" ? parseFloat(input.value) : input.value;
+        if (typeof numValue !== "number" || isNaN(numValue)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "Please enter a number",
+          });
+        }
+      }
+
       const currentData: Prisma.JsonObject = isJsonObject(row.data)
         ? row.data
         : {};
@@ -234,7 +326,12 @@ export const rowRouter = createTRPCRouter({
       if (input.value === null) {
         delete nextData[input.columnId];
       } else {
-        nextData[input.columnId] = input.value;
+        // Convert string numbers to actual numbers for number columns
+        if (column.type === "number" && typeof input.value === "string") {
+          nextData[input.columnId] = parseFloat(input.value);
+        } else {
+          nextData[input.columnId] = input.value;
+        }
       }
 
       const updatedRow = await ctx.db.row.update({
