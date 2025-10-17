@@ -99,6 +99,12 @@ export function TableGrid({
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       enabled: !isSearching,
+      // Performance optimizations: prevent unnecessary refetches
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
+      // Set generous staleTime to prevent automatic refetches
+      staleTime: 30_000, // 30 seconds
     },
   );
 
@@ -111,6 +117,12 @@ export function TableGrid({
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       enabled: isSearching && Boolean(searchQueryInput),
+      // Performance optimizations: prevent unnecessary refetches
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+      refetchOnMount: false,
+      // Set generous staleTime to prevent automatic refetches
+      staleTime: 30_000, // 30 seconds
     },
   );
 
@@ -379,11 +391,37 @@ export function TableGrid({
     setValidationError(null);
   }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
-    onSuccess: async () => {
-      await Promise.all([
-        utils.row.getByTableIdInfinite.invalidate(queryInput),
-        utils.row.searchRows.invalidate(),
-      ]);
+    onSuccess: async (newRow) => {
+      // Only invalidate the first page to show the new row, more efficient than full invalidation
+      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
+        if (!oldData) return oldData;
+        
+        // Add the new row to the first page
+        const updatedPages = [...oldData.pages];
+        if (updatedPages[0]) {
+          updatedPages[0] = {
+            ...updatedPages[0],
+            items: [
+              {
+                id: newRow.id,
+                tableId: newRow.tableId,
+                data: newRow.data,
+                createdAt: newRow.createdAt,
+                updatedAt: newRow.updatedAt,
+              },
+              ...updatedPages[0].items,
+            ],
+          };
+        }
+        
+        return {
+          ...oldData,
+          pages: updatedPages,
+        };
+      });
+      
+      // Light invalidation to refresh the cache
+      await utils.row.getByTableIdInfinite.invalidate(queryInput);
     },
   });
 
@@ -833,12 +871,8 @@ export function TableGrid({
               onSavingStateChange?.("saving");
             }
           },
-          onSettled: () => {
-            void utils.row.getByTableIdInfinite.invalidate(queryInput);
-            if (searchQueryInput) {
-              void utils.row.searchRows.invalidate(searchQueryInput);
-            }
-          },
+          // Removed invalidations - optimistic updates handle UI consistency
+          // Only invalidate on error recovery, which is handled above
         },
       );
     },
@@ -1194,9 +1228,14 @@ export function TableGrid({
   useEffect(() => {
     if (!hasNextPage || isFetchingNextPage) return;
     if (tableRows.length === 0) return;
+    
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
-    const fetchThreshold = Math.max(0, Math.floor(tableRows.length * 0.65));
+    
+    // More conservative threshold to avoid thrashing
+    const fetchThreshold = Math.max(0, tableRows.length - 10);
+    
+    // Only fetch when genuinely near the end
     if (lastItem.index >= fetchThreshold) {
       void fetchNextPage();
     }

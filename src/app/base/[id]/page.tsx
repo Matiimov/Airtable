@@ -104,7 +104,7 @@ export default function BasePage() {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
-    }, 300);
+    }, 350); // Optimized debounce timing to reduce network chatter
     return () => clearTimeout(handler);
   }, [searchInput]);
 

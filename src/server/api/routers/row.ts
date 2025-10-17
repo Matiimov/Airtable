@@ -77,8 +77,9 @@ export const rowRouter = createTRPCRouter({
         }
 
         const duration = performance.now() - startTime;
+        const payloadSize = JSON.stringify(rows).length;
         console.log(
-          `[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows`,
+          `[PERF] getByTableIdInfinite (sorted): ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload`,
         );
 
         return {
@@ -112,8 +113,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
+      const payloadSize = JSON.stringify(rows).length;
       console.log(
-        `[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows`,
+        `[PERF] getByTableIdInfinite (default): ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload`,
       );
 
       return {
@@ -188,8 +190,9 @@ export const rowRouter = createTRPCRouter({
       }
 
       const duration = performance.now() - startTime;
+      const payloadSize = JSON.stringify(rows).length;
       console.log(
-        `[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, query: "${input.query}"`,
+        `[PERF] searchRows: ${duration.toFixed(2)}ms, ${rows.length} rows, ${(payloadSize / 1024).toFixed(1)}KB payload, query: "${input.query}"`,
       );
 
       return { items: rows, nextCursor };
