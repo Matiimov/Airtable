@@ -185,7 +185,7 @@ export const rowRouter = createTRPCRouter({
         SELECT "id", "tableId", "data", "createdAt", "updatedAt"
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
-          AND ("data"::text) ILIKE ${searchTerm}
+          AND ("data"::text) ILIKE ${searchTerm} ESCAPE '\\'
           ${cursorCondition}
         ${orderByClause}
         LIMIT ${Prisma.raw(String(limit + 1))}
@@ -250,7 +250,7 @@ export const rowRouter = createTRPCRouter({
         return { created: 0 };
       }
 
-      const batchSize = 1_000;
+      const batchSize = 200;
       let created = 0;
 
       for (let offset = 0; offset < rowCount; offset += batchSize) {

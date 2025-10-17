@@ -148,7 +148,7 @@ export function TableGrid({
           data: (row.data as Record<string, unknown>) ?? {},
         })),
       ),
-    [activeQuery.data],
+    [activeQuery.data?.pages],
   );
 
   const gridRows = rowsData;
