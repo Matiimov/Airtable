@@ -7,6 +7,7 @@ import { signOut } from "next-auth/react";
 
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { api } from "@/trpc/react";
+import type { RouterOutputs } from "@/trpc/react";
 
 export default function BasePage() {
   const utils = api.useUtils();
@@ -61,16 +62,63 @@ export default function BasePage() {
   >([]);
   const [sortEditorOpen, setSortEditorOpen] = useState(false);
   const generateBulk = api.row.generateBulk.useMutation({
-    onSuccess: async (result, variables) => {
-      await utils.row.getByTableIdInfinite.invalidate({
-        tableId: variables.tableId,
+    onMutate: async (variables) => {
+      const tableId = variables.tableId;
+      const queryInput = {
+        tableId,
+        limit: 50 as const,
+        ...(sortBy.length > 0 ? { sortBy } : {}),
+      };
+
+      type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
+      type RowItem = RowsPage["items"][number];
+
+      const prev = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
+      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
+        if (!oldData) return oldData;
+        const placeholderCount = 50;
+        const now = Date.now();
+        const placeholders: RowItem[] = Array.from({ length: placeholderCount })
+          .map((_, idx) => ({
+            id: `optimistic-bulk-${now}-${idx}`,
+            tableId,
+            data: {},
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          }));
+        const isDescendingSort = sortBy.length > 0 && sortBy[0]?.direction === "desc";
+        const pages = oldData.pages.map((p, idx) => {
+          if (isDescendingSort && idx === 0) {
+            return { ...p, items: [...placeholders, ...p.items] };
+          }
+          if (!isDescendingSort && idx === oldData.pages.length - 1) {
+            return { ...p, items: [...p.items, ...placeholders] };
+          }
+          return p;
+        });
+        return { ...oldData, pages };
       });
-      console.info(
-        `Generated ${result.created.toLocaleString()} rows for testing.`,
-      );
+
+      return { prev, tableId, queryInput } as const;
     },
-    onError: (error) => {
-      console.error(error);
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) {
+        utils.row.getByTableIdInfinite.setInfiniteData(ctx.queryInput, ctx.prev);
+      }
+    },
+    onSuccess: async (result, _variables, ctx) => {
+      // Remove placeholders and refresh
+      utils.row.getByTableIdInfinite.setInfiniteData(ctx.queryInput, (oldData) => {
+        if (!oldData) return oldData;
+        type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
+        const pages = oldData.pages.map((p) => ({
+          ...p,
+          items: p.items.filter((it) => !String(it.id).startsWith("optimistic-bulk-")),
+        }));
+        return { ...oldData, pages };
+      });
+      await utils.row.getByTableIdInfinite.invalidate(ctx.queryInput);
+      console.info(`Generated ${result.created.toLocaleString()} rows for testing.`);
     },
   });
 

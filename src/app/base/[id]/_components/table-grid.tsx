@@ -18,6 +18,8 @@ import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 
 import { api } from "@/trpc/react";
 import type { Prisma } from "@prisma/client";
+import type { RouterOutputs } from "@/trpc/react";
+import type { InfiniteData } from "@tanstack/react-query";
 
 export type SavingStatus = "idle" | "saving" | "saved";
 
@@ -40,6 +42,10 @@ type RowRecord = {
   id: string;
   data: Record<string, unknown>;
 };
+
+type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
+type RowItem = RowsPage["items"][number];
+type ColumnItem = RouterOutputs["column"]["getByTableId"][number];
 
 function ColumnTypeIcon({ type }: { type: "text" | "number" }) {
   const label = type === "number" ? "#" : "A";
@@ -405,36 +411,25 @@ export function TableGrid({
       const previous = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
-        const updatedPages = [...oldData.pages];
-        const newRowData = {
+        const newRowData: RowItem = {
           id: optimisticId,
           tableId: variables.tableId,
           data: {},
           createdAt: new Date(),
           updatedAt: new Date(),
-        } as any;
-        const isDescendingSort = sortBy && sortBy.length > 0 && sortBy[0]?.direction === 'desc';
-        if (isDescendingSort && updatedPages[0]) {
-          updatedPages[0] = {
-            ...updatedPages[0],
-            items: [newRowData, ...updatedPages[0].items],
-          };
-        } else {
-          const lastPageIndex = updatedPages.length - 1;
-          const lastPage = updatedPages[lastPageIndex];
-          if (lastPageIndex >= 0 && lastPage) {
-            updatedPages[lastPageIndex] = {
-              ...lastPage,
-              items: [...lastPage.items, newRowData],
-            };
-          } else if (updatedPages[0]) {
-            updatedPages[0] = {
-              ...updatedPages[0],
-              items: [...updatedPages[0].items, newRowData],
-            };
+        };
+        const isDescendingSort =
+          sortBy && sortBy.length > 0 && sortBy[0]?.direction === "desc";
+        const pages = oldData.pages.map((p, idx) => {
+          if (isDescendingSort && idx === 0) {
+            return { ...p, items: [newRowData, ...p.items] };
           }
-        }
-        return { ...oldData, pages: updatedPages } as typeof oldData;
+          if (!isDescendingSort && idx === oldData.pages.length - 1) {
+            return { ...p, items: [...p.items, newRowData] };
+          }
+          return p;
+        });
+        return { ...oldData, pages };
       });
       return { optimisticId, previous };
     },
@@ -448,9 +443,19 @@ export function TableGrid({
         if (!oldData) return oldData;
         const pages = oldData.pages.map((p) => ({
           ...p,
-          items: p.items.map((it) => (it.id === ctx?.optimisticId ? newRow : it)),
+          items: p.items.map((it) =>
+            it.id === ctx?.optimisticId
+              ? {
+                  id: newRow.id,
+                  tableId: newRow.tableId,
+                  data: newRow.data,
+                  createdAt: newRow.createdAt,
+                  updatedAt: newRow.updatedAt,
+                } satisfies RowItem
+              : it,
+          ),
         }));
-        return { ...oldData, pages } as typeof oldData;
+        return { ...oldData, pages };
       });
       await utils.row.getByTableIdInfinite.invalidate(queryInput);
     },
@@ -461,15 +466,15 @@ export function TableGrid({
       const optimisticId = `optimistic-col-${Date.now()}`;
       const previous = utils.column.getByTableId.getData({ tableId });
       utils.column.getByTableId.setData({ tableId }, (old) => {
-        const list = old ?? [];
-        const optimistic = {
+        const list: ColumnItem[] = old ? [...old] : [];
+        const optimistic: ColumnItem = {
           id: optimisticId,
           name: variables.name ?? `Column ${list.length + 1}`,
           type: variables.type ?? "text",
           tableId,
           createdAt: new Date(),
           updatedAt: new Date(),
-        } as any;
+        };
         return [...list, optimistic];
       });
       return { optimisticId, previous };
