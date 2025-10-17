@@ -67,6 +67,9 @@ export function TableGrid({
   const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
     null,
   );
+  const savingVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const trimmedSearch = searchTerm.trim();
   const isSearching = trimmedSearch.length > 0;
   const queryInput = useMemo(
@@ -397,33 +400,26 @@ export function TableGrid({
     setValidationError(null);
   }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
-    onSuccess: async (newRow) => {
-      // Optimistic update respecting current sort order
+    onMutate: async (variables) => {
+      const optimisticId = `optimistic-${Date.now()}`;
+      const previous = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
-        
         const updatedPages = [...oldData.pages];
         const newRowData = {
-          id: newRow.id,
-          tableId: newRow.tableId,
-          data: newRow.data,
-          createdAt: newRow.createdAt,
-          updatedAt: newRow.updatedAt,
-        };
-        
-        // Respect sort order: if no sort or ascending by id/createdAt, add to end
-        // If descending, add to beginning
-        // Default order is ascending by id, so new rows (with newer CUIDs) go to end
+          id: optimisticId,
+          tableId: variables.tableId,
+          data: {},
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        } as any;
         const isDescendingSort = sortBy && sortBy.length > 0 && sortBy[0]?.direction === 'desc';
-        
         if (isDescendingSort && updatedPages[0]) {
-          // Descending sort: add to top of first page
           updatedPages[0] = {
             ...updatedPages[0],
             items: [newRowData, ...updatedPages[0].items],
           };
         } else {
-          // Ascending or no sort: add to end of last page
           const lastPageIndex = updatedPages.length - 1;
           const lastPage = updatedPages[lastPageIndex];
           if (lastPageIndex >= 0 && lastPage) {
@@ -432,27 +428,62 @@ export function TableGrid({
               items: [...lastPage.items, newRowData],
             };
           } else if (updatedPages[0]) {
-            // Fallback: if no pages, add to first page
             updatedPages[0] = {
               ...updatedPages[0],
               items: [...updatedPages[0].items, newRowData],
             };
           }
         }
-        
-        return {
-          ...oldData,
-          pages: updatedPages,
-        };
+        return { ...oldData, pages: updatedPages } as typeof oldData;
       });
-      
-      // Light invalidation to refresh and ensure proper ordering
+      return { optimisticId, previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        utils.row.getByTableIdInfinite.setInfiniteData(queryInput, ctx.previous);
+      }
+    },
+    onSuccess: async (newRow, _vars, ctx) => {
+      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
+        if (!oldData) return oldData;
+        const pages = oldData.pages.map((p) => ({
+          ...p,
+          items: p.items.map((it) => (it.id === ctx?.optimisticId ? newRow : it)),
+        }));
+        return { ...oldData, pages } as typeof oldData;
+      });
       await utils.row.getByTableIdInfinite.invalidate(queryInput);
     },
   });
 
   const createColumn = api.column.create.useMutation({
-    onSuccess: async () => {
+    onMutate: async (variables) => {
+      const optimisticId = `optimistic-col-${Date.now()}`;
+      const previous = utils.column.getByTableId.getData({ tableId });
+      utils.column.getByTableId.setData({ tableId }, (old) => {
+        const list = old ?? [];
+        const optimistic = {
+          id: optimisticId,
+          name: variables.name ?? `Column ${list.length + 1}`,
+          type: variables.type ?? "text",
+          tableId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        } as any;
+        return [...list, optimistic];
+      });
+      return { optimisticId, previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        utils.column.getByTableId.setData({ tableId }, ctx.previous);
+      }
+    },
+    onSuccess: async (newCol, _vars, ctx) => {
+      utils.column.getByTableId.setData({ tableId }, (old) => {
+        if (!old) return old;
+        return old.map((c) => (c.id === ctx?.optimisticId ? newCol : c));
+      });
       await utils.column.getByTableId.invalidate({ tableId });
     },
   });
@@ -499,20 +530,30 @@ export function TableGrid({
     };
   }, [addColumnPopover, closeAddColumnModal]);
 
-  const handleCreateColumn = useCallback(async () => {
+  useEffect(() => {
+    return () => {
+      if (savingVisualTimerRef.current) {
+        clearTimeout(savingVisualTimerRef.current);
+        savingVisualTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleCreateColumn = useCallback(() => {
     if (createColumn.isPending) return;
     const trimmedName = newColumnName.trim();
     const fallbackName = `Column ${columns.length + 1}`;
-    try {
-      await createColumn.mutateAsync({
-        tableId,
-        name: trimmedName.length > 0 ? trimmedName : fallbackName,
-        type: newColumnType,
-      });
-      closeAddColumnModal();
-    } catch (error) {
-      console.error(error);
-    }
+    createColumn.mutate({
+      tableId,
+      name: trimmedName.length > 0 ? trimmedName : fallbackName,
+      type: newColumnType,
+    }, {
+      onError: (error) => {
+        console.error(error);
+      },
+    });
+    // Close immediately for an instant feel; list is already updated optimistically
+    closeAddColumnModal();
   }, [
     closeAddColumnModal,
     columns.length,
@@ -828,6 +869,13 @@ export function TableGrid({
       const pendingKey = `${rowId}:${columnId}`;
       markCellPending(pendingKey);
       onSavingStateChange?.("saving");
+      if (savingVisualTimerRef.current) {
+        clearTimeout(savingVisualTimerRef.current);
+      }
+      savingVisualTimerRef.current = setTimeout(() => {
+        onSavingStateChange?.("saved");
+        savingVisualTimerRef.current = null;
+      }, 1000);
 
       updateCell.mutate(
         { rowId, columnId, value: valueToPersist },
@@ -888,6 +936,10 @@ export function TableGrid({
             });
           },
           onError: () => {
+            if (savingVisualTimerRef.current) {
+              clearTimeout(savingVisualTimerRef.current);
+              savingVisualTimerRef.current = null;
+            }
             const remaining = clearCellPending(pendingKey);
             utils.row.getByTableIdInfinite.setInfiniteData(
               queryInput,
