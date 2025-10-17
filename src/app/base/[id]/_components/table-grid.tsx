@@ -89,7 +89,9 @@ export function TableGrid({
         : null,
     [isSearching, tableId, trimmedSearch, sortBy],
   );
-  const updateCell = api.row.updateCell.useMutation();
+  const updateCell = api.row.updateCell.useMutation({
+    retry: 1, // Retry once on failure for transient network errors
+  });
 
   const { data: columns = [], isLoading: columnsLoading } =
     api.column.getByTableId.useQuery({ tableId });
@@ -392,26 +394,45 @@ export function TableGrid({
   }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
     onSuccess: async (newRow) => {
-      // Only invalidate the first page to show the new row, more efficient than full invalidation
+      // Optimistic update respecting current sort order
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
         
-        // Add the new row to the first page
         const updatedPages = [...oldData.pages];
-        if (updatedPages[0]) {
+        const newRowData = {
+          id: newRow.id,
+          tableId: newRow.tableId,
+          data: newRow.data,
+          createdAt: newRow.createdAt,
+          updatedAt: newRow.updatedAt,
+        };
+        
+        // Respect sort order: if no sort or ascending by id/createdAt, add to end
+        // If descending, add to beginning
+        // Default order is ascending by id, so new rows (with newer CUIDs) go to end
+        const isDescendingSort = sortBy && sortBy.length > 0 && sortBy[0]?.direction === 'desc';
+        
+        if (isDescendingSort && updatedPages[0]) {
+          // Descending sort: add to top of first page
           updatedPages[0] = {
             ...updatedPages[0],
-            items: [
-              {
-                id: newRow.id,
-                tableId: newRow.tableId,
-                data: newRow.data,
-                createdAt: newRow.createdAt,
-                updatedAt: newRow.updatedAt,
-              },
-              ...updatedPages[0].items,
-            ],
+            items: [newRowData, ...updatedPages[0].items],
           };
+        } else {
+          // Ascending or no sort: add to end of last page
+          const lastPageIndex = updatedPages.length - 1;
+          if (lastPageIndex >= 0 && updatedPages[lastPageIndex]) {
+            updatedPages[lastPageIndex] = {
+              ...updatedPages[lastPageIndex]!,
+              items: [...updatedPages[lastPageIndex]!.items, newRowData],
+            };
+          } else if (updatedPages[0]) {
+            // Fallback: if no pages, add to first page
+            updatedPages[0] = {
+              ...updatedPages[0],
+              items: [...updatedPages[0].items, newRowData],
+            };
+          }
         }
         
         return {
@@ -420,7 +441,7 @@ export function TableGrid({
         };
       });
       
-      // Light invalidation to refresh the cache
+      // Light invalidation to refresh and ensure proper ordering
       await utils.row.getByTableIdInfinite.invalidate(queryInput);
     },
   });
@@ -853,6 +874,13 @@ export function TableGrid({
               onSavingStateChange?.("saved");
             }
           },
+          onSettled: () => {
+            // Light revalidation: refetch only first page to heal any drift from server normalization
+            // This catches edge cases like server-side validation or type coercion
+            void utils.row.getByTableIdInfinite.invalidate(queryInput, {
+              refetchType: 'none', // Don't auto-refetch, just mark as stale
+            });
+          },
           onError: () => {
             const remaining = clearCellPending(pendingKey);
             utils.row.getByTableIdInfinite.setInfiniteData(
@@ -1226,14 +1254,18 @@ export function TableGrid({
   );
 
   useEffect(() => {
+    // Guard against double fetches: check both hasNextPage and isFetchingNextPage
     if (!hasNextPage || isFetchingNextPage) return;
     if (tableRows.length === 0) return;
     
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
     
-    // More conservative threshold to avoid thrashing
-    const fetchThreshold = Math.max(0, tableRows.length - 10);
+    // Edge case: for small tables (< 20 rows), use a percentage-based threshold
+    // For larger tables, use "last 10 rows" to avoid thrashing
+    const fetchThreshold = tableRows.length < 20 
+      ? Math.floor(tableRows.length * 0.7)  // 70% for small tables
+      : Math.max(0, tableRows.length - 10); // Last 10 rows for larger tables
     
     // Only fetch when genuinely near the end
     if (lastItem.index >= fetchThreshold) {
