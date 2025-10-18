@@ -324,18 +324,8 @@ export default function BasePage() {
             className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
             title="Notifications"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 6a3 3 0 0 0-3 3v1.05c0 .424-.133.838-.38 1.18l-.703.985A2.25 2.25 0 0 0 7.25 14h9.5a2.25 2.25 0 0 0 1.333-4.03l-.703-.986A1.95 1.95 0 0 1 17 10.05V9a3 3 0 0 0-3-3m0 0a3 3 0 0 1 3 3m-3-3V5.25m0 11.5a2.25 2.25 0 0 1-4.5 0"
-              />
+            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+              <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell" />
             </svg>
           </button>
           <div className="relative">

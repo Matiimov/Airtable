@@ -12,6 +12,7 @@ import {
   flexRender,
   getCoreRowModel,
   type ColumnDef,
+  type VisibilityState,
   useReactTable,
 } from "@tanstack/react-table";
 import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
@@ -161,10 +162,25 @@ export function TableGrid({
   );
 
   const gridRows = rowsData;
-  const columnIds = useMemo(
-    () => columns.map((column) => column.id),
-    [columns],
+  const sortColumnIds = useMemo(
+    () => (sortBy?.map((s) => s.columnId) ?? []),
+    [sortBy],
   );
+  const visibleDataColumnIds = useMemo(
+    () =>
+      sortColumnIds.length > 0
+        ? sortColumnIds.filter((id) => columns.some((c) => c.id === id))
+        : columns.map((c) => c.id),
+    [columns, sortColumnIds],
+  );
+  const columnVisibility = useMemo<VisibilityState>(() => {
+    const map: VisibilityState = {};
+    columns.forEach((c) => {
+      map[c.id] = visibleDataColumnIds.includes(c.id);
+    });
+    return map;
+  }, [columns, visibleDataColumnIds]);
+  const columnIds = useMemo(() => visibleDataColumnIds, [visibleDataColumnIds]);
   const normalizedSearchTerm = trimmedSearch.toLowerCase();
 
   const matchCells = useMemo(() => {
@@ -668,6 +684,12 @@ export function TableGrid({
     },
     [focusCell, gridRows],
   );
+
+  useEffect(() => {
+    if (selectedColumnId && !visibleDataColumnIds.includes(selectedColumnId)) {
+      setSelectedColumnId(null);
+    }
+  }, [selectedColumnId, visibleDataColumnIds]);
 
   const markCellPending = useCallback(
     (key: string) => {
@@ -1301,6 +1323,7 @@ export function TableGrid({
   const table = useReactTable({
     data: gridRows,
     columns: columnDefs,
+    state: { columnVisibility },
     getCoreRowModel: getCoreRowModel(),
   });
 

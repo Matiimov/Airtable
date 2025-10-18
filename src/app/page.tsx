@@ -21,18 +21,8 @@ const navigationItems: NavItem[] = [
     href: "/",
     active: true,
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M2.25 12l1.5 0m0 0L12 3l8.25 9m-16.5 0V20.25A1.75 1.75 0 0 0 5.5 22h13a1.75 1.75 0 0 0 1.75-1.75V12m-14.75 0V6.75L12 3l6.25 3.75V12"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#House" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#House" />
       </svg>
     ),
   },
@@ -40,18 +30,8 @@ const navigationItems: NavItem[] = [
     label: "Starred",
     href: "#starred",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 3.75l2.184 4.424 4.89.711-3.537 3.447.835 4.868L12 15.84l-4.372 2.31.835-4.868-3.537-3.447 4.89-.711L12 3.75z"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Star" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Star" />
       </svg>
     ),
     trailing: (
@@ -68,18 +48,8 @@ const navigationItems: NavItem[] = [
     label: "Shared",
     href: "#shared",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M15.75 8.25a3 3 0 1 1 0 5.5m-7.5-8.5a3 3 0 1 0 0 5.5m7.5 0v3.5a2.75 2.75 0 0 1-2.75 2.75h-3.5A2.75 2.75 0 0 1 7.5 14.75v-3.5"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Share" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Share" />
       </svg>
     ),
   },
@@ -87,18 +57,8 @@ const navigationItems: NavItem[] = [
     label: "Workspaces",
     href: "#workspaces",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M4.5 9.75a3.75 3.75 0 1 0 7.5 0 3.75 3.75 0 0 0-7.5 0zm7.5 9.75v-.75a4.5 4.5 0 0 0-9 0v.75m13.5-10.5a3 3 0 1 1 6 0 3 3 0 0 1-6 0zm3 10.5h3.75m-3.75-2.25H21"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#UsersThree" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#UsersThree" />
       </svg>
     ),
     trailing: (
@@ -117,23 +77,8 @@ const resourceItems: NavItem[] = [
     label: "Templates and apps",
     href: "#templates",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M4.5 5.75h15M4.5 12h15M9 18.25h10.5"
-        />
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M6 18.25h.01M6 12h.01M6 5.75h.01"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#BookOpen" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#BookOpen" />
       </svg>
     ),
   },
@@ -141,23 +86,8 @@ const resourceItems: NavItem[] = [
     label: "Marketplace",
     href: "#marketplace",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M3 5.75h18l-1.5 12a2 2 0 0 1-2 1.75H6.5a2 2 0 0 1-2-1.75L3 5.75z"
-        />
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M8 5.75V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1.75"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ShoppingBagOpen" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ShoppingBagOpen" />
       </svg>
     ),
   },
@@ -165,18 +95,8 @@ const resourceItems: NavItem[] = [
     label: "Import",
     href: "#import",
     icon: (
-      <svg
-        viewBox="0 0 24 24"
-        className="h-5 w-5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 3v14.25m0 0 4.25-4.25M12 17.25 7.75 13M4.5 19.5h15"
-        />
+      <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+        <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#UploadSimple" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#UploadSimple" />
       </svg>
     ),
   },
@@ -253,28 +173,37 @@ export default function Home() {
 
   const renderBaseRow = (base: BaseListItem) => {
     const baseTitle = base.name?.trim() ? base.name : "Untitled Base";
-    const openedLabel = new Date(
-      base.updatedAt ?? base.createdAt,
-    ).toLocaleString(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+    const openedAt = new Date(base.updatedAt ?? base.createdAt);
+    const now = new Date();
+    const diffMs = Math.max(0, now.getTime() - openedAt.getTime());
+    const sec = Math.floor(diffMs / 1000);
+    const min = Math.floor(sec / 60);
+    const hr = Math.floor(min / 60);
+    const day = Math.floor(hr / 24);
+    const openedLabel =
+      day >= 1
+        ? `${day} day${day > 1 ? "s" : ""} ago`
+        : hr >= 1
+        ? `${hr} hour${hr > 1 ? "s" : ""} ago`
+        : min >= 1
+        ? `${min} minute${min > 1 ? "s" : ""} ago`
+        : `just now`;
 
     return (
       <button
         key={base.id}
         type="button"
         onClick={() => router.push(`/base/${base.id}`)}
-        className="grid w-full grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 px-6 py-4 text-left transition hover:bg-slate-50"
+        className="grid w-full grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-4 py-2 text-left transition hover:bg-slate-50"
       >
         <span className="flex items-center gap-3 text-sm text-slate-700">
-          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-600 text-sm font-semibold text-white">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-purple-600 text-[11px] font-medium text-white">
             {baseTitle.slice(0, 2).toUpperCase()}
           </span>
           <span className="font-medium text-slate-900">{baseTitle}</span>
         </span>
         <span className="text-sm text-slate-500">Opened {openedLabel}</span>
-        <span className="text-sm text-slate-400">My First Workspace</span>
+        <span className="text-sm text-slate-500">My First Workspace</span>
       </button>
     );
   };
@@ -285,7 +214,7 @@ export default function Home() {
   };
 
   return (
-    <main className="flex min-h-[calc(100vh-64px)] bg-slate-100">
+    <main className="flex min-h-[calc(100vh-64px)] bg-white">
       <aside
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => setHovering(false)}
@@ -338,22 +267,19 @@ export default function Home() {
           <button
             type="button"
             onClick={openCreateModal}
-            className={`flex w-full items-center justify-center rounded-lg bg-blue-600 text-sm font-semibold text-white transition hover:bg-blue-700 ${
-              expanded ? "px-4 py-[4px]" : "px-0 py-[4px]"
+            className={`flex w-full items-center justify-center rounded-lg bg-blue-600 text-sm text-white transition hover:bg-blue-700 ${
+              expanded ? "px-4 py-[3px]" : "px-0 py-[3px]"
             }`}
           >
             <span className="text-3xl leading-none">+</span>
             {expanded && (
-              <span className="ml-3 text-base font-semibold">Create</span>
+              <span className="ml-3 text-base">Create</span>
             )}
           </button>
         </div>
       </aside>
 
       <section className="flex-1 px-4 py-10 sm:px-8 lg:px-12">
-        <header className="mb-6">
-          <h1 className="text-2xl font-semibold text-slate-900">Home</h1>
-        </header>
 
         <div className="space-y-8">
           <div>
@@ -384,14 +310,8 @@ export default function Home() {
                   }`}
                   aria-label="List view"
                 >
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                  >
-                    <path d="M4 6h12M4 10h12M4 14h12" />
+                  <svg width={20} height={20} viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List" />
                   </svg>
                 </button>
                 <button
@@ -404,14 +324,8 @@ export default function Home() {
                   }`}
                   aria-label="Grid view"
                 >
-                  <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                  >
-                    <path d="M4 4h5v5H4zM11 4h5v5h-5zM4 11h5v5H4zM11 11h5v5h-5z" />
+                  <svg width={20} height={20} viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFour" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFour" />
                   </svg>
                 </button>
               </div>
@@ -423,18 +337,25 @@ export default function Home() {
               ) : !bases || bases.length === 0 ? (
                 <p className="text-sm text-slate-500">No bases yet.</p>
               ) : viewMode === "grid" ? (
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   {bases.map((base) => renderBaseCard(base))}
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 px-6 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                <div>
+                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4 py-2 text-[13px] font-medium text-slate-500">
                     <span>Name</span>
                     <span>Last opened</span>
                     <span>Workspace</span>
                   </div>
+                  <div className="h-px bg-slate-200" />
                   <div className="divide-y divide-slate-200">
-                    {bases.map((base) => renderBaseRow(base))}
+                    {[...(bases ?? [])]
+                      .sort((a, b) => {
+                        const aTime = new Date(a.updatedAt ?? a.createdAt).getTime();
+                        const bTime = new Date(b.updatedAt ?? b.createdAt).getTime();
+                        return bTime - aTime;
+                      })
+                      .map((base) => renderBaseRow(base))}
                   </div>
                 </div>
               )}

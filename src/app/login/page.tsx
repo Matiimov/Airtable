@@ -22,7 +22,7 @@ export default function LoginPage() {
           <LoginCard />
         </section>
         <aside className="hidden md:flex md:justify-end">
-          <div className="group relative h-[760px] w-full max-w-[520px] overflow-hidden rounded-[44px] shadow-2xl ring-1 ring-slate-900/10 transition-transform duration-700 ease-out motion-safe:hover:scale-105">
+          <div className="group relative h-[660px] w-full max-w-[440px] overflow-hidden rounded-[44px] shadow-2xl ring-1 ring-slate-900/10 transition-transform duration-700 ease-out motion-safe:hover:scale-[1.025]">
             <Image
               src="/login/omni.jpeg"
               alt="Omni showcase"
