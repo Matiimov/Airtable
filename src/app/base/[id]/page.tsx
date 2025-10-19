@@ -63,6 +63,7 @@ export default function BasePage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hideContainerRef = useRef<HTMLDivElement | null>(null);
   const sortContainerRef = useRef<HTMLDivElement | null>(null);
+  const addMenuContainerRef = useRef<HTMLDivElement | null>(null);
   const [sortBy, setSortBy] = useState<
     Array<{
       columnId: string;
@@ -194,11 +195,19 @@ export default function BasePage() {
     }
   }, [searchOpen]);
 
-  // Close Hide/Sort popovers on outside click
+  // Close Add/Hide/Sort popovers on outside click
   useEffect(() => {
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
+      // Add or import
+      if (addMenuOpen || newTableOpen) {
+        const container = addMenuContainerRef.current;
+        if (container && !container.contains(target)) {
+          setAddMenuOpen(false);
+          setNewTableOpen(false);
+        }
+      }
       // Hide fields
       if (hideOpen) {
         const container = hideContainerRef.current;
@@ -217,7 +226,7 @@ export default function BasePage() {
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [hideOpen, sortOpen, sortEditorOpen]);
+  }, [addMenuOpen, hideOpen, sortOpen, sortEditorOpen]);
 
   const viewQuery = api.view.getOrCreateDefaultByTableId.useQuery(
     { tableId: tableId ?? "" },
@@ -509,8 +518,9 @@ export default function BasePage() {
         {/* Top tabs bar (layer 1) */}
         <div className="border-b border-slate-200 bg-[#eaf7ff]">
           <div className="flex items-center justify-between px-6 h-8">
-            <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
-              <nav aria-label="Tables" className="flex flex-none">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex overflow-x-auto min-w-0 relative z-0">
+                <nav aria-label="Tables" className="flex flex-none">
                 <div className="flex h-8 text-[13px]">
                   {(base?.tables ?? []).map((t) => {
                     const active = t.id === tableId;
@@ -541,6 +551,7 @@ export default function BasePage() {
                   })}
                 </div>
               </nav>
+              </div>
               {/* Optional tables overflow chevron placeholder */}
               <button
                 aria-label="More tables"
@@ -553,7 +564,7 @@ export default function BasePage() {
               </button>
 
               {/* Add or import (moved to layer 1) */}
-              <div className="relative z-40">
+              <div className="relative z-40" ref={addMenuContainerRef}>
                 <button
                   type="button"
                   aria-label="Add or import table"
