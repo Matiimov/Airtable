@@ -37,6 +37,7 @@ type TableGridProps = {
   onMatchSummaryChange?: (summary: MatchSummary) => void;
   onActiveMatchIndexChange?: (index: number) => void;
   sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
+  hiddenColumnIds?: string[];
 };
 
 type RowRecord = {
@@ -65,6 +66,7 @@ export function TableGrid({
   onMatchSummaryChange,
   onActiveMatchIndexChange,
   sortBy = [],
+  hiddenColumnIds = [],
 }: TableGridProps) {
   const utils = api.useUtils();
   const pendingCellsRef = useRef<Set<string>>(new Set());
@@ -162,24 +164,17 @@ export function TableGrid({
   );
 
   const gridRows = rowsData;
-  const sortColumnIds = useMemo(
-    () => (sortBy?.map((s) => s.columnId) ?? []),
-    [sortBy],
-  );
   const visibleDataColumnIds = useMemo(
-    () =>
-      sortColumnIds.length > 0
-        ? sortColumnIds.filter((id) => columns.some((c) => c.id === id))
-        : columns.map((c) => c.id),
-    [columns, sortColumnIds],
+    () => columns.filter((c) => !hiddenColumnIds.includes(c.id)).map((c) => c.id),
+    [columns, hiddenColumnIds],
   );
   const columnVisibility = useMemo<VisibilityState>(() => {
     const map: VisibilityState = {};
     columns.forEach((c) => {
-      map[c.id] = visibleDataColumnIds.includes(c.id);
+      map[c.id] = !hiddenColumnIds.includes(c.id);
     });
     return map;
-  }, [columns, visibleDataColumnIds]);
+  }, [columns, hiddenColumnIds]);
   const columnIds = useMemo(() => visibleDataColumnIds, [visibleDataColumnIds]);
   const normalizedSearchTerm = trimmedSearch.toLowerCase();
 

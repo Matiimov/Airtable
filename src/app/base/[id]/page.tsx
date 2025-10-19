@@ -29,7 +29,14 @@ export default function BasePage() {
     },
   );
 
-  const tableId = base?.tables?.[0]?.id;
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  useEffect(() => {
+    if (base?.tables?.length) {
+      setSelectedTableId((prev) => prev ?? base.tables[0]!.id);
+    }
+  }, [base?.tables]);
+
+  const tableId = selectedTableId ?? base?.tables?.[0]?.id;
   const { data: columns = [] } = api.column.getByTableId.useQuery(
     { tableId: tableId ?? "" },
     { enabled: !!tableId },
@@ -54,6 +61,8 @@ export default function BasePage() {
   });
   const [activeMatchIndex, setActiveMatchIndex] = useState(-1);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const hideContainerRef = useRef<HTMLDivElement | null>(null);
+  const sortContainerRef = useRef<HTMLDivElement | null>(null);
   const [sortBy, setSortBy] = useState<
     Array<{
       columnId: string;
@@ -61,6 +70,14 @@ export default function BasePage() {
     }>
   >([]);
   const [sortEditorOpen, setSortEditorOpen] = useState(false);
+  const [hideOpen, setHideOpen] = useState(false);
+  const [hideSearch, setHideSearch] = useState("");
+  const [hiddenColumnIds, setHiddenColumnIds] = useState<string[]>([]);
+  const [preSortHiddenColumnIds, setPreSortHiddenColumnIds] = useState<string[] | null>(null);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [newTableOpen, setNewTableOpen] = useState(false);
+  const [newTableName, setNewTableName] = useState("");
+  const createTable = api.table.create.useMutation();
   const generateBulk = api.row.generateBulk.useMutation({
     onMutate: async (variables) => {
       const tableId = variables.tableId;
@@ -177,15 +194,91 @@ export default function BasePage() {
     }
   }, [searchOpen]);
 
+  // Close Hide/Sort popovers on outside click
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      // Hide fields
+      if (hideOpen) {
+        const container = hideContainerRef.current;
+        if (container && !container.contains(target)) {
+          setHideOpen(false);
+        }
+      }
+      // Sort (both chooser and editor)
+      if (sortOpen || sortEditorOpen) {
+        const container = sortContainerRef.current;
+        if (container && !container.contains(target)) {
+          setSortOpen(false);
+          setSortEditorOpen(false);
+        }
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [hideOpen, sortOpen, sortEditorOpen]);
+
+  const viewQuery = api.view.getOrCreateDefaultByTableId.useQuery(
+    { tableId: tableId ?? "" },
+    { enabled: !!tableId },
+  );
+  const setHiddenColumnsMutation = api.view.setHiddenColumns.useMutation();
+
+  useEffect(() => {
+    const arr = ((viewQuery.data?.config as unknown as { hiddenColumnIds?: string[] })?.hiddenColumnIds) ?? [];
+    setHiddenColumnIds(arr);
+  }, [viewQuery.data?.id, viewQuery.data?.config]);
+
+  const persistHiddenColumns = useCallback(
+    (next: string[]) => {
+      const viewId = viewQuery.data?.id;
+      if (!viewId) {
+        setHiddenColumnIds(next);
+        return;
+      }
+      const previous = hiddenColumnIds;
+      setHiddenColumnIds(next);
+      setHiddenColumnsMutation.mutate(
+        { viewId, hiddenColumnIds: next },
+        {
+          onError: () => {
+            setHiddenColumnIds(previous);
+          },
+        },
+      );
+    },
+    [hiddenColumnIds, setHiddenColumnsMutation, viewQuery.data?.id],
+  );
+
+  const handleToggleHidden = useCallback(
+    (columnId: string) => {
+      const next = hiddenColumnIds.includes(columnId)
+        ? hiddenColumnIds.filter((id) => id !== columnId)
+        : [...hiddenColumnIds, columnId];
+      persistHiddenColumns(next);
+    },
+    [hiddenColumnIds, persistHiddenColumns],
+  );
+
+  const handleHideAll = useCallback(() => {
+    const all = columns.map((c) => c.id);
+    persistHiddenColumns(all);
+  }, [columns, persistHiddenColumns]);
+
+  const handleShowAll = useCallback(() => {
+    persistHiddenColumns([]);
+  }, [persistHiddenColumns]);
+
   const handleGenerateRows = useCallback(async () => {
-    const tableId = base?.tables?.[0]?.id;
-    if (!tableId || generateBulk.isPending) return;
+    const tId = tableId;
+    if (!tId || generateBulk.isPending) return;
     try {
-      await generateBulk.mutateAsync({ tableId });
+      await generateBulk.mutateAsync({ tableId: tId });
     } catch {
       // handled in onError
     }
-  }, [base?.tables, generateBulk]);
+  }, [tableId, generateBulk]);
 
   const handleCloseSearch = useCallback(() => {
     setSearchOpen(false);
@@ -230,9 +323,9 @@ export default function BasePage() {
 
   const handleSelectColumnForSort = useCallback(
     (columnId: string) => {
+      setSearchOpen(false);
       setSortOpen(false);
       setSortEditorOpen(true);
-      // Add column if not already in sort list
       if (!sortBy.find((s) => s.columnId === columnId)) {
         setSortBy([...sortBy, { columnId, direction: "asc" }]);
       }
@@ -252,6 +345,35 @@ export default function BasePage() {
   const handleRemoveSort = useCallback((columnId: string) => {
     setSortBy((prev) => prev.filter((s) => s.columnId !== columnId));
   }, []);
+
+  useEffect(() => {
+    // Sorting acts as a filter for visible columns
+    const keep = new Set(sortBy.map((s) => s.columnId));
+    const allIds = columns.map((c) => c.id);
+    const toHide = sortBy.length > 0 ? allIds.filter((id) => !keep.has(id)) : null;
+    const arraysEqual = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((x, i) => x === b[i]);
+
+    if (sortBy.length > 0) {
+      if (preSortHiddenColumnIds === null) {
+        setPreSortHiddenColumnIds(hiddenColumnIds);
+      }
+      if (!arraysEqual(hiddenColumnIds, toHide ?? [])) {
+        persistHiddenColumns(toHide ?? []);
+      }
+    } else {
+      if (
+        preSortHiddenColumnIds !== null &&
+        !arraysEqual(hiddenColumnIds, preSortHiddenColumnIds)
+      ) {
+        persistHiddenColumns(preSortHiddenColumnIds);
+      }
+      if (preSortHiddenColumnIds !== null) {
+        setPreSortHiddenColumnIds(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortBy, columns, hiddenColumnIds, preSortHiddenColumnIds]);
 
   const handleAddAnotherSort = useCallback(() => {
     setSortEditorOpen(false);
@@ -325,21 +447,15 @@ export default function BasePage() {
       </aside>
       
       <div className="flex flex-1 flex-col overflow-hidden">
-        <header className="border-b border-slate-200 bg-white px-8 py-[0.8rem]">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-8">
+        <header className="border-b border-slate-200 bg-white px-8 h-[57px]">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-8 h-full">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-600 text-sm font-semibold text-white">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600 text-xs font-semibold text-white">
                 {baseInitials}
               </div>
-              <button className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+              <button className="flex items-center gap-2 text-base font-semibold text-slate-900">
                 <span>{baseName}</span>
-                <svg
-                  viewBox="0 0 20 20"
-                  className="h-4 w-4 text-slate-400"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                >
+                <svg viewBox="0 0 20 20" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <path d="M6 8l4 4 4-4" />
                 </svg>
               </button>
@@ -348,11 +464,7 @@ export default function BasePage() {
               {["Data", "Automations", "Interfaces", "Forms"].map((tab) => (
                 <button
                   key={tab}
-                  className={`pb-2 transition ${
-                    tab === "Data"
-                      ? "border-b-2 border-pink-400 text-slate-900"
-                      : "hover:text-slate-700"
-                  }`}
+                  className={`transition ${tab === "Data" ? "text-slate-900" : "text-slate-600 hover:text-slate-700"}`}
                 >
                   {tab}
                 </button>
@@ -361,13 +473,7 @@ export default function BasePage() {
             <div className="justify-self-end flex items-center gap-3 text-xs text-slate-500">
               {savingStatus === "saving" ? (
                 <span className="flex items-center gap-2">
-                  <svg
-                    viewBox="0 0 16 16"
-                    className="h-3.5 w-3.5 animate-spin text-slate-400"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 animate-spin text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.5">
                     <circle cx="8" cy="8" r="6" className="opacity-25" />
                     <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
                   </svg>
@@ -376,101 +482,231 @@ export default function BasePage() {
               ) : null}
               {savingStatus === "saved" ? (
                 <span className="flex items-center gap-2 text-slate-500">
-                  <svg
-                    viewBox="0 0 16 16"
-                    className="h-3.5 w-3.5 text-emerald-500"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <path
-                      d="M13.5 6.75a5.5 5.5 0 1 1-2-3.94"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <path
-                      d="m6.25 8.5 1.75 1.75 4-4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
+                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="1.5">
+                    <path d="M13.5 6.75a5.5 5.5 0 1 1-2-3.94" strokeLinecap="round" strokeLinejoin="round" />
+                    <path d="m6.25 8.5 1.75 1.75 4-4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                   <span>All changes saved</span>
                 </span>
               ) : null}
-              <button
-                type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50"
-                title="Base history"
-              >
+              <button type="button" className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50" title="Base history">
                 <svg width="16" height="16" viewBox="0 0 16 16" className="h-4 w-4" style={{ shapeRendering: "geometricPrecision" }}>
                   <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise" />
                 </svg>
               </button>
               <span>Trial: 10 days left</span>
-              <button className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
+              <button className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 h-7 text-[13px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
                 <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
                   <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay" />
                 </svg>
                 Launch
               </button>
-              <button className="rounded-md bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700">
-                Share
-              </button>
+              <button className="rounded-md bg-rose-600 px-3 h-7 text-[13px] font-semibold text-white shadow-sm transition hover:bg-rose-700">Share</button>
             </div>
           </div>
         </header>
 
-        <div className="relative bg-cyan-50 border-b border-cyan-100">
-          <div className="flex items-center h-8 px-2 text-sm text-slate-700 rounded-tr-2xl">
-            <div className="flex items-center flex-auto min-w-0 overflow-hidden">
-              <div className="flex overflow-x-auto min-w-0">
-                <nav aria-label="Tables" className="flex flex-none">
-                  <div className="flex h-8">
-                    <div className="relative flex items-center px-3 h-8 text-slate-900 font-medium">
-                      <span className="truncate">Table 1</span>
-                      <svg width="16" height="16" viewBox="0 0 16 16" className="ml-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                        <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" />
-                      </svg>
-                      <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-0.5 bg-cyan-500" />
-                    </div>
-                  </div>
-                </nav>
-              </div>
+        {/* Top tabs bar (layer 1) */}
+        <div className="border-b border-slate-200 bg-[#eaf7ff]">
+          <div className="flex items-center justify-between px-6 h-8">
+            <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+              <nav aria-label="Tables" className="flex flex-none">
+                <div className="flex h-8 text-[13px]">
+                  {(base?.tables ?? []).map((t) => {
+                    const active = t.id === tableId;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSelectedTableId(t.id)}
+                        className={`relative flex items-center h-8 px-3 font-medium rounded-t-lg ${
+                          active
+                            ? "bg-white text-slate-900 -mb-px"
+                            : "text-slate-700 hover:text-slate-900 hover:bg-[#e1f2ff]"
+                        }`}
+                        title={t.name}
+                      >
+                        <span className="truncate max-w-[200px]">{t.name}</span>
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 16 16"
+                          className="ml-1 flex-none"
+                          style={{ shapeRendering: "geometricPrecision" }}
+                        >
+                          <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                        </svg>
+                      </button>
+                    );
+                  })}
+                </div>
+              </nav>
+              {/* Optional tables overflow chevron placeholder */}
               <button
-                aria-label="Search all tables"
-                className="ml-1 flex items-center justify-center h-8 px-2 text-slate-700 hover:text-slate-900"
+                aria-label="More tables"
+                className="flex h-8 items-center justify-center rounded px-2 text-slate-700 hover:bg-white/60"
                 type="button"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" />
+                  <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
                 </svg>
               </button>
-              <div className="flex-none relative ml-1">
+
+              {/* Add or import (moved to layer 1) */}
+              <div className="relative z-40">
                 <button
                   type="button"
                   aria-label="Add or import table"
-                  className="flex items-center h-8 rounded px-2 text-slate-800 hover:bg-white/60"
+                  className="flex items-center h-8 rounded px-2 text-[13px] text-slate-800 hover:bg-white/60"
+                  onClick={() => {
+                    setAddMenuOpen((o) => !o);
+                    setNewTableOpen(false);
+                  }}
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none my-[2px]" style={{ shapeRendering: "geometricPrecision" }}>
-                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Plus" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Plus" />
+                    <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
                   </svg>
                   <span className="ml-2">Add or import</span>
                 </button>
+                {addMenuOpen ? (
+                  <div
+                    role="dialog"
+                    className="absolute top-full left-0 z-50 mt-1 w-[280px] min-w-[280px] rounded-xl border border-slate-200 bg-white text-sm text-slate-800 shadow-2xl"
+                  >
+                    <ul role="menu" className="p-3">
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Add a blank table</li>
+                      <li
+                        role="menuitem"
+                        className="flex w-full cursor-pointer items-center rounded px-2 py-2 hover:bg-slate-50"
+                        onClick={() => {
+                          const prefix = "Table ";
+                          const existing = (base?.tables ?? []).map((t) => t.name);
+                          let n = existing.length + 1;
+                          while (existing.includes(`${prefix}${n}`)) n++;
+                          setNewTableName(`${prefix}${n}`);
+                          setAddMenuOpen(false);
+                          setNewTableOpen(true);
+                        }}
+                      >
+                        <span className="truncate">Start from scratch</span>
+                      </li>
+                      <li className="mx-1 my-2 h-px bg-slate-200" />
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Build with Omni</li>
+                      <li role="menuitem" className="flex w-full items-center rounded px-2 py-2 text-slate-500">
+                        <span className="truncate">New table</span>
+                      </li>
+                      <li className="mx-1 my-2 h-px bg-slate-200" />
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Add from other sources</li>
+                      {["Airtable base","CSV file","Google Calendar","Google Sheets","Microsoft Excel","Salesforce","Smartsheet","26 more sources..."].map((label) => (
+                        <li key={label} role="menuitem" className="flex w-full items-center rounded px-2 py-2 text-slate-500">
+                          <span className="truncate flex-auto">{label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {newTableOpen ? (
+                  <div className="absolute top-full left-0 z-50 mt-2 w-[300px] rounded-xl border border-slate-200 bg-white text-sm text-slate-800 shadow-2xl">
+                    <div className="p-4">
+                      <div className="flex justify-center">
+                        <input
+                          aria-label="Table name editor"
+                          type="text"
+                          maxLength={255}
+                          value={newTableName}
+                          onChange={(e) => setNewTableName(e.target.value)}
+                          className="w-full rounded-2xl border-2 border-blue-500 px-3 py-2 text-base focus:outline-none"
+                        />
+                      </div>
+                      <div className="mb-2 mt-2 flex items-center justify-between">
+                        <h5 className="text-xs text-slate-500">What should each record be called?</h5>
+                        <button className="text-slate-400" aria-label="Learn more">
+                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                            <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                          </svg>
+                        </button>
+                      </div>
+                      <div className="relative mb-2">
+                        <div className="flex items-center justify-between rounded-2xl border border-slate-200 px-3 py-2 text-[13px] text-slate-500">
+                          <div>Record</div>
+                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                            <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                          </svg>
+                        </div>
+                      </div>
+                      <div className="mb-3 flex text-[12px] text-slate-500">
+                        <div className="w-20">Examples:</div>
+                        <div className="flex flex-wrap gap-4">
+                          <div className="flex items-center">
+                            <svg width="16" height="16" viewBox="0 0 16 16" className="mr-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                              <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
+                            </svg>
+                            Add record
+                          </div>
+                          <div className="flex items-center">
+                            <svg width="16" height="16" viewBox="0 0 16 16" className="mr-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                              <use fill="currentColor" href="/icons/icon_definitions.svg#EnvelopeSimple" />
+                            </svg>
+                            Send records
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          className="rounded-2xl px-3 py-1.5 text-[13px] text-slate-600 hover:bg-slate-100"
+                          onClick={() => {
+                            setNewTableOpen(false);
+                            setNewTableName("");
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={createTable.isPending || !newTableName.trim() || !base?.id}
+                          onClick={async () => {
+                            const name = newTableName.trim();
+                            if (!name || !base?.id) return;
+                            try {
+                              const created = await createTable.mutateAsync({ baseId: base.id, name });
+                              setNewTableOpen(false);
+                              setAddMenuOpen(false);
+                              setNewTableName("");
+                              setSelectedTableId(created.id);
+                              await utils.base.getById.invalidate({ id: base.id });
+                            } catch (e) {
+                              console.error(e);
+                            }
+                          }}
+                          className="rounded-2xl bg-blue-600 px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
-            <div className="flex-none flex items-center ml-2">
-              <button type="button" className="flex items-center h-8 px-2 rounded text-slate-800 hover:bg-white/60">
-                <span className="pr-1.5">Tools</span>
-                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ChevronDown" />
-                </svg>
-              </button>
-            </div>
+            <button className="flex items-center gap-1 h-8 rounded px-2 text-[13px] text-slate-700 hover:bg-white/60">
+              <span>Tools</span>
+              <svg
+                viewBox="0 0 20 20"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              >
+                <path d="M6 8l4 4 4-4" />
+              </svg>
+            </button>
           </div>
         </div>
 
+        {/* Second controls bar (layer 2) */}
         <div className="border-b border-slate-200 bg-white">
-          <div className="flex items-center justify-between px-6 py-2 text-sm text-slate-600">
+          <div className="flex items-center justify-between px-6 h-12 text-[13px] text-slate-600">
             <div className="flex items-center gap-2">
               <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
                 <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
@@ -482,15 +718,6 @@ export default function BasePage() {
                   <use fill="rgb(22, 110, 225)" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature" />
                 </svg>
                 <span>Grid view</span>
-                <svg
-                  viewBox="0 0 20 20"
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                >
-                  <path d="M6 8l4 4 4-4" />
-                </svg>
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -546,7 +773,7 @@ export default function BasePage() {
               ].map((action) => {
                 if (action.label === "Sort") {
                   return (
-                    <div key={action.label} className="relative">
+                    <div key={action.label} className="relative" ref={sortContainerRef}>
                       <button
                         type="button"
                         onClick={() => {
@@ -566,7 +793,11 @@ export default function BasePage() {
                         }`}
                       >
                         {action.icon}
-                        <span>{action.label}</span>
+                        <span>
+                          {sortBy.length > 0
+                            ? `Sorted by ${sortBy.length} field${sortBy.length > 1 ? "s" : ""}`
+                            : action.label}
+                        </span>
                       </button>
                       {sortOpen ? (
                         <div className="absolute top-full right-0 z-20 mt-2 w-72 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
@@ -722,6 +953,105 @@ export default function BasePage() {
                                 <span>Add another sort</span>
                               </button>
                             )}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }
+                if (action.label === "Hide fields") {
+                  const hiddenCount = hiddenColumnIds.length;
+                  const label = hiddenCount > 0 ? `${hiddenCount} hidden fields` : "Hide fields";
+                  const filteredColumns = (columns ?? []).filter((c) =>
+                    c.name.toLowerCase().includes(hideSearch.trim().toLowerCase()),
+                  );
+                  return (
+                    <div key={action.label} className="relative" ref={hideContainerRef}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSortOpen(false);
+                          setSortEditorOpen(false);
+                          setHideOpen((open) => !open);
+                        }}
+                        className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
+                          hideOpen || hiddenCount > 0 ? "bg-blue-50 text-blue-700" : ""
+                        }`}
+                        aria-label="Hide fields"
+                        aria-haspopup="true"
+                        aria-expanded={hideOpen}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                          <use fill="currentColor" href="/icons/icon_definitions.svg#EyeSlash" />
+                        </svg>
+                        <span>{label}</span>
+                      </button>
+                      {hideOpen ? (
+                        <div className="absolute top-full right-0 z-20 mt-2 w-80 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                          <div className="px-4 pt-2">
+                            <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+                              <input
+                                value={hideSearch}
+                                onChange={(e) => setHideSearch(e.target.value)}
+                                placeholder="Find a field"
+                                className="flex-1 bg-transparent px-0 py-1.5 text-sm text-slate-700 outline-none placeholder:text-slate-400"
+                              />
+                              <button
+                                type="button"
+                                className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                aria-label="Help"
+                              >
+                                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                                  <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                          <div className="max-h-72 overflow-auto px-2 py-1">
+                            {(filteredColumns.length > 0 ? filteredColumns : columns).map((col) => {
+                              const hidden = hiddenColumnIds.includes(col.id);
+                              return (
+                                <button
+                                  key={col.id}
+                                  type="button"
+                                  onClick={() => handleToggleHidden(col.id)}
+                                  className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+                                >
+                                  <span
+                                    className={`pill flex h-2 w-[12.8px] items-center rounded-full p-[2px] transition-colors ${
+                                      hidden ? "justify-start bg-slate-300" : "justify-end bg-emerald-500"
+                                    }`}
+                                  >
+                                    <span className="circle h-1 w-1 rounded-full bg-white" />
+                                  </span>
+                                  <span className="ml-2 mr-1 flex-none text-[12px] font-semibold text-slate-700">
+                                    {col.type === "number" ? "#" : "A"}
+                                  </span>
+                                  <span className="truncate">{col.name}</span>
+                                  <span className="ml-auto text-slate-400">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                                      <use fill="currentColor" href="/icons/icon_definitions.svg#DotsSixVertical" />
+                                    </svg>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={handleHideAll}
+                              className="flex-1 rounded-lg bg-slate-100 px-3 py-1.5 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
+                            >
+                              Hide all
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleShowAll}
+                              className="flex-1 rounded-lg bg-slate-100 px-3 py-1.5 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
+                            >
+                              Show all
+                            </button>
                           </div>
                         </div>
                       ) : null}
@@ -929,13 +1259,14 @@ export default function BasePage() {
             </p>
           ) : (
             <TableGrid
-              tableId={base.tables[0]!.id}
+              tableId={tableId!}
               onSavingStateChange={handleSavingStateChange}
               searchTerm={debouncedSearch}
               activeMatchIndex={activeMatchIndex}
               onMatchSummaryChange={setMatchSummary}
               onActiveMatchIndexChange={setActiveMatchIndex}
               sortBy={sortBy}
+              hiddenColumnIds={hiddenColumnIds}
             />
           )}
         </div>
