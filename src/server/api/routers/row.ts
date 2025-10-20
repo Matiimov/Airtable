@@ -88,10 +88,26 @@ export const rowRouter = createTRPCRouter({
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
-            case "eq":
-              return Prisma.sql`${expr} = ${f.value as any}`;
-            case "neq":
-              return Prisma.sql`${expr} <> ${f.value as any}`;
+            case "eq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} = ${v}`;
+            }
+            case "neq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <> ${v}`;
+            }
             case "contains": {
               const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
               return Prisma.sql`("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\'`;
@@ -100,14 +116,46 @@ export const rowRouter = createTRPCRouter({
               const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
               return Prisma.sql`NOT (("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\')`;
             }
-            case "gt":
-              return Prisma.sql`${expr} > ${f.value as any}`;
-            case "gte":
-              return Prisma.sql`${expr} >= ${f.value as any}`;
-            case "lt":
-              return Prisma.sql`${expr} < ${f.value as any}`;
-            case "lte":
-              return Prisma.sql`${expr} <= ${f.value as any}`;
+            case "gt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} > ${v}`;
+            }
+            case "gte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} >= ${v}`;
+            }
+            case "lt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} < ${v}`;
+            }
+            case "lte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <= ${v}`;
+            }
             case "is_empty":
               return Prisma.sql`NOT ("data" ? ${cId}) OR ("data"->>${cId}) = ''`;
             case "is_not_empty":
@@ -288,10 +336,26 @@ export const rowRouter = createTRPCRouter({
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
-            case "eq":
-              return Prisma.sql`${expr} = ${f.value as any}`;
-            case "neq":
-              return Prisma.sql`${expr} <> ${f.value as any}`;
+            case "eq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} = ${v}`;
+            }
+            case "neq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <> ${v}`;
+            }
             case "contains": {
               const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
               return Prisma.sql`("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\'`;
@@ -300,14 +364,46 @@ export const rowRouter = createTRPCRouter({
               const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
               return Prisma.sql`NOT (("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\')`;
             }
-            case "gt":
-              return Prisma.sql`${expr} > ${f.value as any}`;
-            case "gte":
-              return Prisma.sql`${expr} >= ${f.value as any}`;
-            case "lt":
-              return Prisma.sql`${expr} < ${f.value as any}`;
-            case "lte":
-              return Prisma.sql`${expr} <= ${f.value as any}`;
+            case "gt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} > ${v}`;
+            }
+            case "gte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} >= ${v}`;
+            }
+            case "lt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} < ${v}`;
+            }
+            case "lte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <= ${v}`;
+            }
             case "is_empty":
               return Prisma.sql`NOT ("data" ? ${cId}) OR ("data"->>${cId}) = ''`;
             case "is_not_empty":
