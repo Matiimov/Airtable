@@ -85,16 +85,13 @@ export default function BasePage() {
         limit: 50 as const,
         ...(sortBy.length > 0 ? { sortBy } : {}),
       };
-
-      type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
-      type RowItem = RowsPage["items"][number];
-
+      
       const prev = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
         const placeholderCount = 50;
         const now = Date.now();
-        const placeholders: RowItem[] = Array.from({
+        const placeholders = Array.from({
           length: placeholderCount,
         }).map((_, idx) => ({
           id: `optimistic-bulk-${now}-${idx}`,
