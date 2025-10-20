@@ -1,19 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams, usePathname, useSearchParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "next/navigation";
 import { signOut } from "next-auth/react";
 
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { HOME_HTML } from "./_components/raw-html";
 import { api } from "@/trpc/react";
-import type { TRPCClientErrorLike } from "@trpc/client";
-import type { AppRouter } from "@/server/api/root";
 
 export default function BasePage() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const utils = api.useUtils();
   const params = useParams();
   const rawId = params?.id;
@@ -21,18 +16,12 @@ export default function BasePage() {
     () => (Array.isArray(rawId) ? rawId[0] : rawId),
     [rawId],
   );
-  // Helper to redirect to login on auth failures
-  const redirectToLogin = useCallback(() => {
-    const sp = searchParams?.toString();
-    const current = `${pathname}${sp ? `?${sp}` : ""}`;
-    router.replace(`/login?callbackUrl=${encodeURIComponent(current)}`);
-  }, [pathname, searchParams, router]);
+  // Auth is enforced by middleware; no client-side redirects required.
 
   const {
     data: base,
     isLoading,
     isError,
-    error,
   } = api.base.getById.useQuery(
     { id: baseId ?? "" },
     {
@@ -40,15 +29,6 @@ export default function BasePage() {
       retry: false,
     },
   );
-
-  useEffect(() => {
-    if (!isError || !error) return;
-    const e = error as TRPCClientErrorLike<AppRouter>;
-    const code = e?.data?.code ?? e?.message;
-    if (code === "UNAUTHORIZED" || /UNAUTHORIZED/i.test(String(code))) {
-      redirectToLogin();
-    }
-  }, [isError, error, redirectToLogin]);
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   useEffect(() => {

@@ -1,8 +1,11 @@
 "use client";
 
 import { signIn } from "next-auth/react";
+import { useSearchParams } from "next/navigation";
 
 export function LoginCard() {
+  const searchParams = useSearchParams();
+  const callbackUrl = searchParams.get("callbackUrl") ?? "/";
   return (
     <div className="w-full max-w-[420px] space-y-6">
       <h1 className="text-4xl font-normal tracking-tight text-slate-900">
@@ -39,7 +42,7 @@ export function LoginCard() {
         <button
           type="button"
           onClick={() => {
-            void signIn("google", { callbackUrl: "/", prompt: "select_account" });
+            void signIn("google", { callbackUrl, prompt: "select_account" });
           }}
           className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-[15px] font-medium text-slate-700"
         >
