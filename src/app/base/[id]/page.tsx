@@ -30,19 +30,22 @@ export default function BasePage() {
     data: base,
     isLoading,
     isError,
+    error,
   } = api.base.getById.useQuery(
     { id: baseId ?? "" },
     {
       enabled: !!baseId,
       retry: false,
-      onError: (err: any) => {
-        const code = err?.data?.code ?? err?.shape?.data?.code ?? err?.message;
-        if (code === "UNAUTHORIZED" || /UNAUTHORIZED/i.test(String(code))) {
-          redirectToLogin();
-        }
-      },
     },
   );
+
+  useEffect(() => {
+    if (!isError || !error) return;
+    const code = (error as any)?.data?.code ?? (error as any)?.shape?.data?.code ?? (error as any)?.message;
+    if (code === "UNAUTHORIZED" || /UNAUTHORIZED/i.test(String(code))) {
+      redirectToLogin();
+    }
+  }, [isError, error, redirectToLogin]);
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   useEffect(() => {
