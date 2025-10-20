@@ -74,7 +74,6 @@ export default function BasePage() {
   const [hideOpen, setHideOpen] = useState(false);
   const [hideSearch, setHideSearch] = useState("");
   const [hiddenColumnIds, setHiddenColumnIds] = useState<string[]>([]);
-  const [preSortHiddenColumnIds, setPreSortHiddenColumnIds] = useState<string[] | null>(null);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [newTableOpen, setNewTableOpen] = useState(false);
   const [newTableName, setNewTableName] = useState("");
@@ -355,34 +354,7 @@ export default function BasePage() {
     setSortBy((prev) => prev.filter((s) => s.columnId !== columnId));
   }, []);
 
-  useEffect(() => {
-    // Sorting acts as a filter for visible columns
-    const keep = new Set(sortBy.map((s) => s.columnId));
-    const allIds = columns.map((c) => c.id);
-    const toHide = sortBy.length > 0 ? allIds.filter((id) => !keep.has(id)) : null;
-    const arraysEqual = (a: string[], b: string[]) =>
-      a.length === b.length && a.every((x, i) => x === b[i]);
-
-    if (sortBy.length > 0) {
-      if (preSortHiddenColumnIds === null) {
-        setPreSortHiddenColumnIds(hiddenColumnIds);
-      }
-      if (!arraysEqual(hiddenColumnIds, toHide ?? [])) {
-        persistHiddenColumns(toHide ?? []);
-      }
-    } else {
-      if (
-        preSortHiddenColumnIds !== null &&
-        !arraysEqual(hiddenColumnIds, preSortHiddenColumnIds)
-      ) {
-        persistHiddenColumns(preSortHiddenColumnIds);
-      }
-      if (preSortHiddenColumnIds !== null) {
-        setPreSortHiddenColumnIds(null);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortBy, columns, hiddenColumnIds, preSortHiddenColumnIds]);
+  // Sorting no longer affects hidden columns; users control visibility independently.
 
   const handleAddAnotherSort = useCallback(() => {
     setSortEditorOpen(false);
