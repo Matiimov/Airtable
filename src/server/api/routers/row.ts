@@ -32,11 +32,90 @@ export const rowRouter = createTRPCRouter({
             }),
           )
           .optional(),
+        filters: z
+          .array(
+            z.object({
+              columnId: z.string(),
+              op: z.enum([
+                "eq",
+                "neq",
+                "contains",
+                "not_contains",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "is_empty",
+                "is_not_empty",
+              ]),
+              value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+            }),
+          )
+          .optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
       const limit = input.limit ?? 50; // Aggressive reduction for better performance
+
+      // Resolve column types for sorting/filters to build correct SQL expressions
+      const neededColumnIds = Array.from(
+        new Set([
+          ...(input.sortBy?.map((s) => s.columnId) ?? []),
+          ...(input.filters?.map((f) => f.columnId) ?? []),
+        ]),
+      );
+      const typeMap = new Map<string, "text" | "number">();
+      if (neededColumnIds.length > 0) {
+        const cols = await ctx.db.column.findMany({
+          where: { id: { in: neededColumnIds } },
+          select: { id: true, type: true },
+        });
+        for (const c of cols) typeMap.set(c.id, c.type);
+      }
+
+      const colExpr = (colId: string) => {
+        const t = typeMap.get(colId) ?? "text";
+        if (t === "number") {
+          return Prisma.sql`NULLIF(("data"->>${colId}), '')::double precision`;
+        }
+        return Prisma.sql`("data"->>${colId})`;
+      };
+
+      const filtersCondition = (() => {
+        if (!input.filters || input.filters.length === 0) return Prisma.empty;
+        const clauses = input.filters.map((f) => {
+          const cId = f.columnId;
+          const expr = colExpr(cId);
+          switch (f.op) {
+            case "eq":
+              return Prisma.sql`${expr} = ${f.value as any}`;
+            case "neq":
+              return Prisma.sql`${expr} <> ${f.value as any}`;
+            case "contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\'`;
+            }
+            case "not_contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`NOT (("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\')`;
+            }
+            case "gt":
+              return Prisma.sql`${expr} > ${f.value as any}`;
+            case "gte":
+              return Prisma.sql`${expr} >= ${f.value as any}`;
+            case "lt":
+              return Prisma.sql`${expr} < ${f.value as any}`;
+            case "lte":
+              return Prisma.sql`${expr} <= ${f.value as any}`;
+            case "is_empty":
+              return Prisma.sql`NOT ("data" ? ${cId}) OR ("data"->>${cId}) = ''`;
+            case "is_not_empty":
+              return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
+          }
+        });
+        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+      })();
 
       // Unified keyset pagination for both sorted and unsorted queries
       if (input.sortBy && input.sortBy.length > 0) {
@@ -47,8 +126,8 @@ export const rowRouter = createTRPCRouter({
         // Build optimized ORDER BY clause with JSONB expressions
         const orderByClauses = input.sortBy.map((sort) => {
           const sortDirection = sort.direction === "asc" ? "ASC" : "DESC";
-          // Remove ::text casting for better index usage
-          return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
+          const expr = colExpr(sort.columnId);
+          return Prisma.sql`${expr} ${Prisma.raw(sortDirection)} NULLS LAST`;
         });
 
         const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "tableId", "id"`;
@@ -66,6 +145,7 @@ export const rowRouter = createTRPCRouter({
           FROM "Row"
           WHERE "tableId" = ${input.tableId}
             ${cursorCondition}
+            ${filtersCondition}
           ${orderByClause}
           LIMIT ${Prisma.raw(String(limit + 1))}
         `);
@@ -106,6 +186,7 @@ export const rowRouter = createTRPCRouter({
         FROM "Row"
         WHERE "tableId" = ${input.tableId}
           ${input.cursor ? Prisma.sql`AND "id" > ${input.cursor}` : Prisma.empty}
+          ${filtersCondition}
         ORDER BY "tableId", "id"
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);
@@ -147,6 +228,26 @@ export const rowRouter = createTRPCRouter({
             }),
           )
           .optional(),
+        filters: z
+          .array(
+            z.object({
+              columnId: z.string(),
+              op: z.enum([
+                "eq",
+                "neq",
+                "contains",
+                "not_contains",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "is_empty",
+                "is_not_empty",
+              ]),
+              value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+            }),
+          )
+          .optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -159,14 +260,71 @@ export const rowRouter = createTRPCRouter({
         ? Prisma.sql`AND "id" > ${input.cursor}`
         : Prisma.empty;
 
+      // Resolve column types for sorting/filters
+      const neededColumnIds = Array.from(
+        new Set([
+          ...(input.sortBy?.map((s) => s.columnId) ?? []),
+          ...(input.filters?.map((f) => f.columnId) ?? []),
+        ]),
+      );
+      const typeMap = new Map<string, "text" | "number">();
+      if (neededColumnIds.length > 0) {
+        const cols = await ctx.db.column.findMany({
+          where: { id: { in: neededColumnIds } },
+          select: { id: true, type: true },
+        });
+        for (const c of cols) typeMap.set(c.id, c.type);
+      }
+      const colExpr = (colId: string) => {
+        const t = typeMap.get(colId) ?? "text";
+        if (t === "number") {
+          return Prisma.sql`NULLIF(("data"->>${colId}), '')::double precision`;
+        }
+        return Prisma.sql`("data"->>${colId})`;
+      };
+      const filtersCondition = (() => {
+        if (!input.filters || input.filters.length === 0) return Prisma.empty;
+        const clauses = input.filters.map((f) => {
+          const cId = f.columnId;
+          const expr = colExpr(cId);
+          switch (f.op) {
+            case "eq":
+              return Prisma.sql`${expr} = ${f.value as any}`;
+            case "neq":
+              return Prisma.sql`${expr} <> ${f.value as any}`;
+            case "contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\'`;
+            }
+            case "not_contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`NOT (("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\')`;
+            }
+            case "gt":
+              return Prisma.sql`${expr} > ${f.value as any}`;
+            case "gte":
+              return Prisma.sql`${expr} >= ${f.value as any}`;
+            case "lt":
+              return Prisma.sql`${expr} < ${f.value as any}`;
+            case "lte":
+              return Prisma.sql`${expr} <= ${f.value as any}`;
+            case "is_empty":
+              return Prisma.sql`NOT ("data" ? ${cId}) OR ("data"->>${cId}) = ''`;
+            case "is_not_empty":
+              return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
+          }
+        });
+        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+      })();
+
       // Build ORDER BY clause based on sorting
       const orderByClause =
         input.sortBy && input.sortBy.length > 0
           ? Prisma.sql`ORDER BY ${Prisma.join(
               input.sortBy.map((sort) => {
                 const sortDirection = sort.direction === "asc" ? "ASC" : "DESC";
-                // Remove ::text casting for better performance
-                return Prisma.sql`("data"->>${sort.columnId}) ${Prisma.raw(sortDirection)} NULLS LAST`;
+                const expr = colExpr(sort.columnId);
+                return Prisma.sql`${expr} ${Prisma.raw(sortDirection)} NULLS LAST`;
               }),
               ", ",
             )}, "tableId", "id"`
@@ -187,6 +345,7 @@ export const rowRouter = createTRPCRouter({
         WHERE "tableId" = ${input.tableId}
           AND ("data"::text) ILIKE ${searchTerm} ESCAPE '\\'
           ${cursorCondition}
+          ${filtersCondition}
         ${orderByClause}
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);

@@ -38,6 +38,21 @@ type TableGridProps = {
   onActiveMatchIndexChange?: (index: number) => void;
   sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
   hiddenColumnIds?: string[];
+  filters?: Array<{
+    columnId: string;
+    op:
+      | "eq"
+      | "neq"
+      | "contains"
+      | "not_contains"
+      | "gt"
+      | "gte"
+      | "lt"
+      | "lte"
+      | "is_empty"
+      | "is_not_empty";
+    value?: string | number | boolean;
+  }>;
 };
 
 type RowRecord = {
@@ -67,6 +82,7 @@ export function TableGrid({
   onActiveMatchIndexChange,
   sortBy = [],
   hiddenColumnIds = [],
+  filters = [],
 }: TableGridProps) {
   const utils = api.useUtils();
   const pendingCellsRef = useRef<Set<string>>(new Set());
@@ -86,8 +102,9 @@ export function TableGrid({
       tableId,
       limit: 50 as const, // Aggressive reduction for much better performance
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
+      ...(filters && filters.length > 0 ? { filters } : {}),
     }),
-    [tableId, sortBy],
+    [tableId, sortBy, filters],
   );
   const searchQueryInput = useMemo(
     () =>
@@ -97,9 +114,10 @@ export function TableGrid({
             query: trimmedSearch,
             limit: 50 as const, // Aggressive reduction for much better performance
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
+            ...(filters && filters.length > 0 ? { filters } : {}),
           }
         : null,
-    [isSearching, tableId, trimmedSearch, sortBy],
+    [isSearching, tableId, trimmedSearch, sortBy, filters],
   );
   const updateCell = api.row.updateCell.useMutation({
     retry: 1, // Retry once on failure for transient network errors
