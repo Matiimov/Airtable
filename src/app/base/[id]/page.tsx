@@ -7,7 +7,6 @@ import { signOut } from "next-auth/react";
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { HOME_HTML } from "./_components/raw-html";
 import { api } from "@/trpc/react";
-import type { RouterOutputs } from "@/trpc/react";
 
 export default function BasePage() {
   const utils = api.useUtils();
@@ -134,7 +133,6 @@ export default function BasePage() {
         ctx.queryInput,
         (oldData) => {
           if (!oldData) return oldData;
-          type RowsPage = RouterOutputs["row"]["getByTableIdInfinite"];
           const pages = oldData.pages.map((p) => ({
             ...p,
             items: p.items.filter(
@@ -225,7 +223,7 @@ export default function BasePage() {
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [addMenuOpen, hideOpen, sortOpen, sortEditorOpen]);
+  }, [addMenuOpen, newTableOpen, hideOpen, sortOpen, sortEditorOpen]);
 
   const viewQuery = api.view.getOrCreateDefaultByTableId.useQuery(
     { tableId: tableId ?? "" },

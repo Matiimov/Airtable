@@ -1345,12 +1345,10 @@ export function TableGrid({
   useEffect(() => {
     if (columns.length === 0) return;
     if (Object.keys(columnSizing).length > 0) return;
-    const initial: ColumnSizingState = {};
-    initial["__row_number"] = 48;
-    columns.forEach((c) => {
-      initial[c.id] = 180;
-    });
-    initial["__add_column"] = 60;
+    const initial = columns.reduce<ColumnSizingState>((acc, c) => {
+      acc[c.id] = 180;
+      return acc;
+    }, { __row_number: 48, __add_column: 60 } as ColumnSizingState);
     setColumnSizing(initial);
   }, [columns, columnSizing]);
 
@@ -1370,7 +1368,7 @@ export function TableGrid({
   const visibleColumns = table.getVisibleLeafColumns();
   const totalTableWidth = useMemo(
     () => visibleColumns.reduce((sum, col) => sum + col.getSize(), 0),
-    [visibleColumns, columnSizing],
+    [visibleColumns],
   );
 
   const rowVirtualizer = useVirtualizer<HTMLDivElement, Element>({
