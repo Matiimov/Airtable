@@ -1,14 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
-import { signOut } from "next-auth/react";
+import { useParams, usePathname, useSearchParams, useRouter } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
 
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { HOME_HTML } from "./_components/raw-html";
 import { api } from "@/trpc/react";
 
 export default function BasePage() {
+  const { status } = useSession();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const utils = api.useUtils();
   const params = useParams();
   const rawId = params?.id;
@@ -17,15 +21,21 @@ export default function BasePage() {
     [rawId],
   );
 
+  useEffect(() => {
+    if (status === "unauthenticated") {
+      const sp = searchParams?.toString();
+      const current = `${pathname}${sp ? `?${sp}` : ""}`;
+      router.replace(`/login?callbackUrl=${encodeURIComponent(current)}`);
+    }
+  }, [status, pathname, searchParams, router]);
+
   const {
     data: base,
     isLoading,
     isError,
   } = api.base.getById.useQuery(
     { id: baseId ?? "" },
-    {
-      enabled: typeof baseId === "string" && baseId.length > 0,
-    },
+    { enabled: status === "authenticated" && !!baseId },
   );
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);

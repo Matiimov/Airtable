@@ -11,8 +11,12 @@ export async function middleware(request: NextRequest) {
   const nextAuthCookie = request.cookies.get(
     "__Secure-next-auth.session-token",
   );
+  const legacyNextAuthCookie = request.cookies.get("next-auth.session-token");
   const cookieName =
-    secureCookie?.name ?? nextAuthCookie?.name ?? insecureCookie?.name;
+    secureCookie?.name ??
+    nextAuthCookie?.name ??
+    legacyNextAuthCookie?.name ??
+    insecureCookie?.name;
 
   const token = secret
     ? await getToken({ req: request, secret, cookieName })
