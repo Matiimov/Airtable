@@ -6,21 +6,7 @@ const LOGIN_PATH = "/login";
 
 export async function middleware(request: NextRequest) {
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET;
-  const secureCookie = request.cookies.get("__Secure-authjs.session-token");
-  const insecureCookie = request.cookies.get("authjs.session-token");
-  const nextAuthCookie = request.cookies.get(
-    "__Secure-next-auth.session-token",
-  );
-  const legacyNextAuthCookie = request.cookies.get("next-auth.session-token");
-  const cookieName =
-    secureCookie?.name ??
-    nextAuthCookie?.name ??
-    legacyNextAuthCookie?.name ??
-    insecureCookie?.name;
-
-  const token = secret
-    ? await getToken({ req: request, secret, cookieName })
-    : null;
+  const token = secret ? await getToken({ req: request, secret }) : null;
 
   const { pathname, search } = request.nextUrl;
   // console.log(

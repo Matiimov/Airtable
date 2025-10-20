@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, usePathname, useSearchParams, useRouter } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { signOut } from "next-auth/react";
 
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { HOME_HTML } from "./_components/raw-html";
 import { api } from "@/trpc/react";
 
 export default function BasePage() {
-  const { status } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -20,14 +19,12 @@ export default function BasePage() {
     () => (Array.isArray(rawId) ? rawId[0] : rawId),
     [rawId],
   );
-
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      const sp = searchParams?.toString();
-      const current = `${pathname}${sp ? `?${sp}` : ""}`;
-      router.replace(`/login?callbackUrl=${encodeURIComponent(current)}`);
-    }
-  }, [status, pathname, searchParams, router]);
+  // Helper to redirect to login on auth failures
+  const redirectToLogin = useCallback(() => {
+    const sp = searchParams?.toString();
+    const current = `${pathname}${sp ? `?${sp}` : ""}`;
+    router.replace(`/login?callbackUrl=${encodeURIComponent(current)}`);
+  }, [pathname, searchParams, router]);
 
   const {
     data: base,
@@ -35,7 +32,16 @@ export default function BasePage() {
     isError,
   } = api.base.getById.useQuery(
     { id: baseId ?? "" },
-    { enabled: status === "authenticated" && !!baseId },
+    {
+      enabled: !!baseId,
+      retry: false,
+      onError: (err: any) => {
+        const code = err?.data?.code ?? err?.shape?.data?.code ?? err?.message;
+        if (code === "UNAUTHORIZED" || /UNAUTHORIZED/i.test(String(code))) {
+          redirectToLogin();
+        }
+      },
+    },
   );
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
