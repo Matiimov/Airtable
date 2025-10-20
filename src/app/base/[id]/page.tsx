@@ -7,6 +7,8 @@ import { signOut } from "next-auth/react";
 import { TableGrid, type SavingStatus } from "./_components/table-grid";
 import { HOME_HTML } from "./_components/raw-html";
 import { api } from "@/trpc/react";
+import type { TRPCClientErrorLike } from "@trpc/client";
+import type { AppRouter } from "@/server/api/root";
 
 export default function BasePage() {
   const router = useRouter();
@@ -41,7 +43,8 @@ export default function BasePage() {
 
   useEffect(() => {
     if (!isError || !error) return;
-    const code = (error as any)?.data?.code ?? (error as any)?.shape?.data?.code ?? (error as any)?.message;
+    const e = error as TRPCClientErrorLike<AppRouter>;
+    const code = e?.data?.code ?? e?.message;
     if (code === "UNAUTHORIZED" || /UNAUTHORIZED/i.test(String(code))) {
       redirectToLogin();
     }
