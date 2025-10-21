@@ -62,6 +62,11 @@ export const authConfig = {
   pages: {
     signIn: "/login",
   },
+  logger: {
+    error: (...args) => console.error("[next-auth][error]", ...args),
+    warn: (...args) => console.warn("[next-auth][warn]", ...args),
+    debug: (...args) => console.debug("[next-auth][debug]", ...args),
+  },
   callbacks: {
     async session({ session, token }) {
       if (session.user && token?.sub) {
@@ -82,6 +87,20 @@ export const authConfig = {
         token.picture = user.image;
       }
       return token;
+    },
+  },
+  events: {
+    async signIn({ user, account, isNewUser }) {
+      console.info("[next-auth][event][signIn]", {
+        userId: user?.id,
+        accountProvider: account?.provider,
+        isNewUser,
+      });
+    },
+    async session({ session }) {
+      console.info("[next-auth][event][session]", {
+        userId: session?.user?.id ?? null,
+      });
     },
   },
 } satisfies NextAuthConfig;
