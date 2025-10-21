@@ -80,9 +80,9 @@ export function TableGrid({
   activeMatchIndex,
   onMatchSummaryChange,
   onActiveMatchIndexChange,
-  sortBy = [],
+  sortBy,
   hiddenColumnIds = [],
-  filters = [],
+  filters,
 }: TableGridProps) {
   const utils = api.useUtils();
   const pendingCellsRef = useRef<Set<string>>(new Set());
@@ -169,6 +169,21 @@ export function TableGrid({
   const hasNextPage = activeQuery.hasNextPage;
   const fetchNextPage = activeQuery.fetchNextPage;
   const isFetchingNextPage = activeQuery.isFetchingNextPage;
+
+  // Refs to avoid re-creating scroll handlers and loops
+  const hasNextPageRef = useRef(hasNextPage);
+  const isFetchingNextPageRef = useRef(isFetchingNextPage);
+  const fetchInProgressRef = useRef(false);
+  const fetchNextPageRef = useRef(fetchNextPage);
+  useEffect(() => {
+    hasNextPageRef.current = hasNextPage;
+  }, [hasNextPage]);
+  useEffect(() => {
+    isFetchingNextPageRef.current = isFetchingNextPage;
+  }, [isFetchingNextPage]);
+  useEffect(() => {
+    fetchNextPageRef.current = fetchNextPage;
+  }, [fetchNextPage]);
 
   const rowsData = useMemo(
     () =>
@@ -1416,29 +1431,45 @@ export function TableGrid({
     const el = scrollContainerRef.current;
     if (!el) return;
     const thresholdPx = ROW_HEIGHT * 10;
-    const maybeFetch: EventListener = (_evt) => {
-      if (!hasNextPage || isFetchingNextPage) return;
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - thresholdPx) {
-        void fetchNextPage();
+    const onScroll: EventListener = () => {
+      if (!hasNextPageRef.current) return;
+      if (isFetchingNextPageRef.current) return;
+      if (fetchInProgressRef.current) return;
+      if (el.scrollTop + el.clientHeight < el.scrollHeight - thresholdPx) return;
+      fetchInProgressRef.current = true;
+      void Promise.resolve(fetchNextPageRef.current?.()).finally(() => {
+        fetchInProgressRef.current = false;
+      });
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+
+    // Bounded top-off on mount: at most 3 pages if content is shorter than viewport
+    let cancelled = false;
+    const topOff = async () => {
+      let attempts = 0;
+      while (!cancelled && attempts < 3) {
+        if (!hasNextPageRef.current) break;
+        if (isFetchingNextPageRef.current) break;
+        // If there's already room to scroll, stop topping off
+        if (el.scrollHeight > el.clientHeight + thresholdPx) break;
+        fetchInProgressRef.current = true;
+        try {
+          await fetchNextPageRef.current?.();
+        } finally {
+          fetchInProgressRef.current = false;
+        }
+        attempts += 1;
       }
     };
-    el.addEventListener("scroll", maybeFetch, { passive: true });
-    // Run once in case content doesn't fill the viewport yet
-    maybeFetch(new Event("scroll"));
-    return () => {
-      el.removeEventListener("scroll", maybeFetch);
-    };
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    // delay slightly to allow layout to settle
+    const id = window.setTimeout(() => void topOff(), 40);
 
-  useEffect(() => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    const thresholdPx = ROW_HEIGHT * 10;
-    if (!hasNextPage || isFetchingNextPage) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - thresholdPx) {
-      void fetchNextPage();
-    }
-  }, [tableRows.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+      el.removeEventListener("scroll", onScroll);
+    };
+  }, []);
 
   if (columnsLoading || rowsLoading) {
     return (
