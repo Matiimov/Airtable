@@ -359,7 +359,7 @@ export default function BasePage() {
   }, []);
 
   return (
-    <main className="flex min-h-screen bg-[#f5f7fb] pl-16">
+    <main className="flex h-screen overflow-hidden bg-[#f5f7fb] pl-16">
       <aside className="fixed left-0 top-0 z-30 flex h-screen w-16 flex-col items-center justify-between border-r border-slate-200 bg-white py-4 shadow-sm">
         <div className="space-y-4">
           <div
