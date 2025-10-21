@@ -1413,31 +1413,31 @@ export function TableGrid({
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize() + ROW_HEIGHT;
 
   useEffect(() => {
-    // Guard against double fetches: check both hasNextPage and isFetchingNextPage
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const thresholdPx = ROW_HEIGHT * 10;
+    const maybeFetch = () => {
+      if (!hasNextPage || isFetchingNextPage) return;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - thresholdPx) {
+        void fetchNextPage();
+      }
+    };
+    el.addEventListener("scroll", maybeFetch, { passive: true });
+    maybeFetch();
+    return () => {
+      el.removeEventListener("scroll", maybeFetch as any);
+    };
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const thresholdPx = ROW_HEIGHT * 10;
     if (!hasNextPage || isFetchingNextPage) return;
-    if (tableRows.length === 0) return;
-
-    const lastItem = virtualItems[virtualItems.length - 1];
-    if (!lastItem) return;
-
-    // Edge case: for small tables (< 20 rows), use a percentage-based threshold
-    // For larger tables, use "last 10 rows" to avoid thrashing
-    const fetchThreshold =
-      tableRows.length < 20
-        ? Math.floor(tableRows.length * 0.7) // 70% for small tables
-        : Math.max(0, tableRows.length - 10); // Last 10 rows for larger tables
-
-    // Only fetch when genuinely near the end
-    if (lastItem.index >= fetchThreshold) {
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - thresholdPx) {
       void fetchNextPage();
     }
-  }, [
-    virtualItems,
-    tableRows.length,
-    hasNextPage,
-    isFetchingNextPage,
-    fetchNextPage,
-  ]);
+  }, [tableRows.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   if (columnsLoading || rowsLoading) {
     return (
