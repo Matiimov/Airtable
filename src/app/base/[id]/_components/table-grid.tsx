@@ -1416,16 +1416,17 @@ export function TableGrid({
     const el = scrollContainerRef.current;
     if (!el) return;
     const thresholdPx = ROW_HEIGHT * 10;
-    const maybeFetch = () => {
+    const maybeFetch: EventListener = (_evt) => {
       if (!hasNextPage || isFetchingNextPage) return;
       if (el.scrollTop + el.clientHeight >= el.scrollHeight - thresholdPx) {
         void fetchNextPage();
       }
     };
     el.addEventListener("scroll", maybeFetch, { passive: true });
-    maybeFetch();
+    // Run once in case content doesn't fill the viewport yet
+    maybeFetch(new Event("scroll"));
     return () => {
-      el.removeEventListener("scroll", maybeFetch as any);
+      el.removeEventListener("scroll", maybeFetch);
     };
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
