@@ -1461,7 +1461,7 @@ export function TableGrid({
           // Temporarily unobserve to require a re-enter for subsequent fetches
           ioRef.current?.unobserve(target);
           void Promise.resolve(fetchNextPageRef.current?.())
-            .catch(() => {})
+            .catch(() => undefined)
             .finally(() => {
               fetchInProgressRef.current = false;
               // Re-observe after fetch completes
