@@ -92,6 +92,7 @@ export function TableGrid({
   const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
     null,
   );
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const savingVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -175,6 +176,7 @@ export function TableGrid({
   const isFetchingNextPageRef = useRef(isFetchingNextPage);
   const fetchInProgressRef = useRef(false);
   const fetchNextPageRef = useRef(fetchNextPage);
+  const didInitialTopOffRef = useRef(false);
   useEffect(() => {
     hasNextPageRef.current = hasNextPage;
   }, [hasNextPage]);
@@ -184,6 +186,11 @@ export function TableGrid({
   useEffect(() => {
     fetchNextPageRef.current = fetchNextPage;
   }, [fetchNextPage]);
+
+  // Reset the one-time top-off when table or search mode changes
+  useEffect(() => {
+    didInitialTopOffRef.current = false;
+  }, [tableId, isSearching]);
 
   const rowsData = useMemo(
     () =>
@@ -1427,49 +1434,78 @@ export function TableGrid({
   const ROW_HEIGHT = 32;
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize() + ROW_HEIGHT;
 
+  // IntersectionObserver-based fetching when near bottom
   useEffect(() => {
+    const root = scrollContainerRef.current;
+    const target = sentinelRef.current;
+    if (!root || !target) return;
+
+    const computeMargin = () => {
+      const rowsThresholdPx = ROW_HEIGHT * 50; // 50 rows
+      const percentThresholdPx = root.clientHeight * 0.25; // 25% of viewport
+      return Math.max(rowsThresholdPx, percentThresholdPx);
+    };
+
+    let observer: IntersectionObserver | null = null;
+    const setup = () => {
+      if (!root || !target) return;
+      const rootMargin = `0px 0px ${computeMargin()}px 0px`;
+      observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (!hasNextPageRef.current) continue;
+          if (isFetchingNextPageRef.current) continue;
+          if (fetchInProgressRef.current) continue;
+          fetchInProgressRef.current = true;
+          void Promise.resolve(fetchNextPageRef.current?.()).finally(() => {
+            fetchInProgressRef.current = false;
+          });
+        }
+      }, { root, rootMargin });
+      observer.observe(target);
+    };
+
+    setup();
+    const resizeObserver = new ResizeObserver(() => {
+      if (observer) observer.disconnect();
+      setup();
+    });
+    resizeObserver.observe(root);
+
+    return () => {
+      resizeObserver.disconnect();
+      if (observer) observer.disconnect();
+    };
+  }, []);
+
+  // After the first page has loaded, prefetch up to 200 rows total, once per table/search toggle
+  useEffect(() => {
+    if (didInitialTopOffRef.current) return;
     const el = scrollContainerRef.current;
     if (!el) return;
-    const thresholdPx = ROW_HEIGHT * 10;
-    const onScroll: EventListener = () => {
-      if (!hasNextPageRef.current) return;
-      if (isFetchingNextPageRef.current) return;
-      if (fetchInProgressRef.current) return;
-      if (el.scrollTop + el.clientHeight < el.scrollHeight - thresholdPx) return;
-      fetchInProgressRef.current = true;
-      void Promise.resolve(fetchNextPageRef.current?.()).finally(() => {
-        fetchInProgressRef.current = false;
-      });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-
-    // Bounded top-off on mount: at most 3 pages if content is shorter than viewport
-    let cancelled = false;
-    const topOff = async () => {
-      let attempts = 0;
-      while (!cancelled && attempts < 3) {
+    const pages = activeQuery.data?.pages?.length ?? 0;
+    if (!activeQuery.isSuccess || pages === 0) return;
+    const run = async () => {
+      if (didInitialTopOffRef.current) return;
+      didInitialTopOffRef.current = true;
+      const MIN_ROWS = 200;
+      const pageSize = 50; // must match queryInput.limit
+      const current = rowsData.length;
+      const needed = Math.max(0, MIN_ROWS - current);
+      const toFetch = Math.min(5, Math.ceil(needed / pageSize)); // hard cap
+      for (let i = 0; i < toFetch; i++) {
         if (!hasNextPageRef.current) break;
         if (isFetchingNextPageRef.current) break;
-        // If there's already room to scroll, stop topping off
-        if (el.scrollHeight > el.clientHeight + thresholdPx) break;
         fetchInProgressRef.current = true;
         try {
           await fetchNextPageRef.current?.();
         } finally {
           fetchInProgressRef.current = false;
         }
-        attempts += 1;
       }
     };
-    // delay slightly to allow layout to settle
-    const id = window.setTimeout(() => void topOff(), 40);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(id);
-      el.removeEventListener("scroll", onScroll);
-    };
-  }, []);
+    void run();
+  }, [activeQuery.isSuccess, activeQuery.data?.pages?.length, rowsData.length]);
 
   if (columnsLoading || rowsLoading) {
     return (
@@ -1873,6 +1909,7 @@ export function TableGrid({
               </tr>
             </tbody>
           </table>
+          <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />
           <div
             className="pointer-events-none absolute inset-x-0 z-0 bg-slate-50"
             style={{ top: ghostAreaTop, bottom: 0 }}
