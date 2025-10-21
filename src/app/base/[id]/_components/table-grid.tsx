@@ -188,6 +188,18 @@ export function TableGrid({
     fetchNextPageRef.current = fetchNextPage;
   }, [fetchNextPage]);
 
+  const maybeFetchMore = useCallback(async () => {
+    if (!hasNextPageRef.current) return;
+    if (isFetchingNextPageRef.current) return;
+    if (fetchInProgressRef.current) return;
+    fetchInProgressRef.current = true;
+    try {
+      await fetchNextPageRef.current?.();
+    } finally {
+      fetchInProgressRef.current = false;
+    }
+  }, []);
+
   // Reset the one-time top-off when table or search mode changes
   useEffect(() => {
     didInitialTopOffRef.current = false;
@@ -1442,8 +1454,8 @@ export function TableGrid({
     if (!root || !target) return;
 
     const computeMargin = () => {
-      const rowsThresholdPx = ROW_HEIGHT * 50; // 50 rows
-      const percentThresholdPx = root.clientHeight * 0.25; // 25% of viewport
+      const rowsThresholdPx = ROW_HEIGHT * 50;
+      const percentThresholdPx = root.clientHeight * 0.25;
       return Math.max(rowsThresholdPx, percentThresholdPx);
     };
 
@@ -1454,19 +1466,10 @@ export function TableGrid({
       ioRef.current = new IntersectionObserver((entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
-          if (!hasNextPageRef.current) continue;
-          if (isFetchingNextPageRef.current) continue;
-          if (fetchInProgressRef.current) continue;
-          fetchInProgressRef.current = true;
-          // Temporarily unobserve to require a re-enter for subsequent fetches
           ioRef.current?.unobserve(target);
-          void Promise.resolve(fetchNextPageRef.current?.())
-            .catch(() => undefined)
-            .finally(() => {
-              fetchInProgressRef.current = false;
-              // Re-observe after fetch completes
-              ioRef.current?.observe(target);
-            });
+          void maybeFetchMore().finally(() => {
+            ioRef.current?.observe(target);
+          });
         }
       }, { root, rootMargin });
       ioRef.current.observe(target);
@@ -1485,7 +1488,29 @@ export function TableGrid({
         ioRef.current = null;
       }
     };
-  }, []);
+  }, [maybeFetchMore, rowsData.length, isSearching]);
+
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root) return;
+    const threshold = () => Math.max(ROW_HEIGHT * 50, root.clientHeight * 0.25);
+    const handler = () => {
+      const distance = root.scrollHeight - root.scrollTop - root.clientHeight;
+      if (distance <= threshold()) {
+        void maybeFetchMore();
+      }
+    };
+    root.addEventListener("scroll", handler, { passive: true });
+    root.addEventListener("touchmove", handler, { passive: true });
+    const ro = new ResizeObserver(() => handler());
+    ro.observe(root);
+    handler();
+    return () => {
+      root.removeEventListener("scroll", handler as EventListener);
+      root.removeEventListener("touchmove", handler as EventListener);
+      ro.disconnect();
+    };
+  }, [maybeFetchMore]);
 
   // After the first page has loaded, prefetch up to 200 rows total, once per table/search toggle
   useEffect(() => {
