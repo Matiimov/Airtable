@@ -93,6 +93,7 @@ export function TableGrid({
     null,
   );
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const ioRef = useRef<IntersectionObserver | null>(null);
   const savingVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -1446,35 +1447,43 @@ export function TableGrid({
       return Math.max(rowsThresholdPx, percentThresholdPx);
     };
 
-    let observer: IntersectionObserver | null = null;
     const setup = () => {
       if (!root || !target) return;
       const rootMargin = `0px 0px ${computeMargin()}px 0px`;
-      observer = new IntersectionObserver((entries) => {
+      if (ioRef.current) ioRef.current.disconnect();
+      ioRef.current = new IntersectionObserver((entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           if (!hasNextPageRef.current) continue;
           if (isFetchingNextPageRef.current) continue;
           if (fetchInProgressRef.current) continue;
           fetchInProgressRef.current = true;
-          void Promise.resolve(fetchNextPageRef.current?.()).finally(() => {
-            fetchInProgressRef.current = false;
-          });
+          // Temporarily unobserve to require a re-enter for subsequent fetches
+          ioRef.current?.unobserve(target);
+          void Promise.resolve(fetchNextPageRef.current?.())
+            .catch(() => {})
+            .finally(() => {
+              fetchInProgressRef.current = false;
+              // Re-observe after fetch completes
+              ioRef.current?.observe(target);
+            });
         }
       }, { root, rootMargin });
-      observer.observe(target);
+      ioRef.current.observe(target);
     };
 
     setup();
     const resizeObserver = new ResizeObserver(() => {
-      if (observer) observer.disconnect();
       setup();
     });
     resizeObserver.observe(root);
 
     return () => {
       resizeObserver.disconnect();
-      if (observer) observer.disconnect();
+      if (ioRef.current) {
+        ioRef.current.disconnect();
+        ioRef.current = null;
+      }
     };
   }, []);
 

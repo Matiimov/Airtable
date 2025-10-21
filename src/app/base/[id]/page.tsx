@@ -424,7 +424,7 @@ export default function BasePage() {
         </div>
       </aside>
       
-      <div className="flex flex-1 flex-col overflow-hidden">
+      <div className="flex flex-1 flex-col overflow-hidden min-h-0">
         <header className="border-b border-slate-200 bg-white px-8 h-[57px]">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-8 h-full">
             <div className="flex items-center gap-3">
@@ -1225,7 +1225,7 @@ export default function BasePage() {
             </div>
           </div>
         </div>
-        <div className="flex-1 overflow-hidden bg-white pt-0">
+        <div className="flex-1 overflow-hidden bg-white pt-0 min-h-0">
           {isLoading ? (
             <p className="text-sm text-slate-500">Loading base data…</p>
           ) : isError || !base ? (
