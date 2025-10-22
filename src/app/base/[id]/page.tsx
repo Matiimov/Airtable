@@ -76,6 +76,11 @@ export default function BasePage() {
       direction: "asc" | "desc";
     }>
   >([]);
+  // Keep a base-level, table-agnostic representation of sort rules by COLUMN NAME
+  // so we can remap them to each table's column IDs when switching tables.
+  const [sortByNames, setSortByNames] = useState<
+    Array<{ name: string; direction: "asc" | "desc" }>
+  >([]);
   const [sortEditorOpen, setSortEditorOpen] = useState(false);
   const [hideOpen, setHideOpen] = useState(false);
   const [hideSearch, setHideSearch] = useState("");
@@ -332,6 +337,7 @@ export default function BasePage() {
 
   const handleClearSort = useCallback(() => {
     setSortBy([]);
+    setSortByNames([]);
     setSortOpen(false);
     setSortEditorOpen(false);
   }, []);
@@ -343,9 +349,13 @@ export default function BasePage() {
       setSortEditorOpen(true);
       if (!sortBy.find((s) => s.columnId === columnId)) {
         setSortBy([...sortBy, { columnId, direction: "asc" }]);
+        const col = columns.find((c) => c.id === columnId);
+        if (col && !sortByNames.find((s) => s.name === col.name)) {
+          setSortByNames([...sortByNames, { name: col.name, direction: "asc" }]);
+        }
       }
     },
-    [sortBy],
+    [columns, sortBy, sortByNames],
   );
 
   const handleUpdateSortDirection = useCallback(
@@ -353,12 +363,22 @@ export default function BasePage() {
       setSortBy((prev) =>
         prev.map((s) => (s.columnId === columnId ? { ...s, direction } : s)),
       );
+      const col = columns.find((c) => c.id === columnId);
+      if (col) {
+        setSortByNames((prev) =>
+          prev.map((s) => (s.name === col.name ? { ...s, direction } : s)),
+        );
+      }
     },
-    [],
+    [columns],
   );
 
   const handleRemoveSort = useCallback((columnId: string) => {
     setSortBy((prev) => prev.filter((s) => s.columnId !== columnId));
+    const col = columns.find((c) => c.id === columnId);
+    if (col) {
+      setSortByNames((prev) => prev.filter((s) => s.name !== col.name));
+    }
   }, []);
 
   // Sorting no longer affects hidden columns; users control visibility independently.
@@ -367,6 +387,26 @@ export default function BasePage() {
     setSortEditorOpen(false);
     setSortOpen(true);
   }, []);
+
+  // Remap name-based sorts to the current table's column IDs whenever table or columns change
+  useEffect(() => {
+    if (sortByNames.length === 0) return;
+    if (!columns || columns.length === 0) return;
+    const nameToId = new Map(columns.map((c) => [c.name, c.id] as const));
+    const mapped = sortByNames
+      .map((s) => {
+        const id = nameToId.get(s.name);
+        return id ? { columnId: id, direction: s.direction } : null;
+      })
+      .filter(Boolean) as Array<{ columnId: string; direction: "asc" | "desc" }>;
+    // Shallow-equality check to avoid loops
+    const same =
+      mapped.length === sortBy.length &&
+      mapped.every((m, i) => m.columnId === sortBy[i]?.columnId && m.direction === sortBy[i]?.direction);
+    if (!same) {
+      setSortBy(mapped);
+    }
+  }, [tableId, columns, sortByNames]);
 
   return (
     <main className="flex h-screen overflow-hidden bg-[#f5f7fb] pl-16">

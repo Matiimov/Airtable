@@ -65,11 +65,20 @@ type RowItem = RowsPage["items"][number];
 type ColumnItem = RouterOutputs["column"]["getByTableId"][number];
 
 function ColumnTypeIcon({ type }: { type: "text" | "number" }) {
-  const label = type === "number" ? "#" : "A";
+  const href =
+    type === "number"
+      ? "/icons/icon_definitions.svg#HashStraight"
+      : "/icons/icon_definitions.svg#TextAlt";
   return (
-    <span className="flex h-5 w-5 items-center justify-center rounded-md border border-slate-200 bg-slate-100 text-[10px] font-semibold text-slate-500">
-      {label}
-    </span>
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      className="icon flex-none"
+      style={{ shapeRendering: "geometricPrecision" }}
+    >
+      <use fill="currentColor" href={href} />
+    </svg>
   );
 }
 
@@ -797,15 +806,23 @@ export function TableGrid({
   );
 
   const moveFocus = useCallback(
-    (direction: "left" | "right" | "up" | "down") => {
+    (direction: "left" | "right" | "up" | "down", wrap = false) => {
       const coordinates = getCellCoordinates(focusedCell);
       if (!coordinates) return;
 
       const { rowIndex, colIndex } = coordinates;
       if (direction === "left") {
-        focusCellByPosition(rowIndex, colIndex - 1);
+        if (colIndex > 0) {
+          focusCellByPosition(rowIndex, colIndex - 1);
+        } else if (wrap && rowIndex > 0) {
+          focusCellByPosition(rowIndex - 1, columnIds.length - 1);
+        }
       } else if (direction === "right") {
-        focusCellByPosition(rowIndex, colIndex + 1);
+        if (colIndex < columnIds.length - 1) {
+          focusCellByPosition(rowIndex, colIndex + 1);
+        } else if (wrap && rowIndex < gridRows.length - 1) {
+          focusCellByPosition(rowIndex + 1, 0);
+        }
       } else if (direction === "up") {
         focusCellByPosition(rowIndex - 1, colIndex);
       } else if (direction === "down") {
@@ -813,7 +830,7 @@ export function TableGrid({
       }
       setSelectedColumnId(null);
     },
-    [focusCellByPosition, focusedCell, getCellCoordinates],
+    [columnIds, gridRows, focusCellByPosition, focusedCell, getCellCoordinates],
   );
 
   const commitEditing = useCallback(
@@ -1315,7 +1332,7 @@ export function TableGrid({
                 moveFocus("down");
               } else if (event.key === "Tab") {
                 event.preventDefault();
-                moveFocus(event.shiftKey ? "left" : "right");
+                moveFocus(event.shiftKey ? "left" : "right", true);
               }
             }}
             className={`relative h-full min-h-[32px] w-full border border-transparent px-3 py-1.5 pr-7 text-sm text-slate-700 outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -1457,8 +1474,7 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const ghostAreaTop =
-    HEADER_HEIGHT + rowVirtualizer.getTotalSize() + ROW_HEIGHT;
+  const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // IntersectionObserver-based fetching when near bottom
   useEffect(() => {
@@ -1775,7 +1791,7 @@ export function TableGrid({
           </div>
         </div>
       ) : null}
-      <div className="h-full overflow-x-auto bg-white">
+      <div className="h-full overflow-x-auto bg-slate-50">
         <div
           ref={scrollContainerRef}
           className="relative h-full overflow-y-auto bg-slate-50"
@@ -1801,7 +1817,7 @@ export function TableGrid({
                 />
               ))}
             </colgroup>
-            <thead className="sticky top-0 z-10 bg-white">
+            <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_0_rgba(226,232,240,1)]">
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {headerGroup.headers.map((header) => {
@@ -2004,14 +2020,17 @@ export function TableGrid({
               </tr>
             </tbody>
           </table>
+          {/* Full-width sticky header bottom border + right gutter bg (no layout footprint) */}
+          <div className="pointer-events-none sticky top-0 left-0 right-0 z-20 h-0">
+            <div className="absolute left-0 right-0" style={{ top: 0, height: HEADER_HEIGHT }}>
+              <div className="absolute inset-x-0 bottom-0 h-px bg-slate-200" />
+              <div className="absolute top-0 right-0 bottom-0 bg-white" style={{ left: totalTableWidth }} />
+            </div>
+          </div>
           <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />
           <div
             className="pointer-events-none absolute inset-x-0 z-0 bg-slate-50"
             style={{ top: ghostAreaTop, bottom: 0 }}
-          />
-          <div
-            className="pointer-events-none absolute right-0 z-0 bg-slate-50"
-            style={{ left: totalTableWidth, top: 0, height: HEADER_HEIGHT }}
           />
           <div
             className="pointer-events-none absolute top-0 right-0 bottom-0 z-0 bg-slate-50"
