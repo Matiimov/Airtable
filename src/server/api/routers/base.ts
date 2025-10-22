@@ -2,7 +2,10 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { DEFAULT_COLUMNS, buildEmptyRows } from "@/server/api/lib/default-table";
+import {
+  DEFAULT_COLUMNS,
+  buildEmptyRows,
+} from "@/server/api/lib/default-table";
 
 export const baseRouter = createTRPCRouter({
   getAll: protectedProcedure.query(async ({ ctx }) => {
@@ -81,5 +84,18 @@ export const baseRouter = createTRPCRouter({
         },
       });
       return base;
+    }),
+
+  getRowCount: protectedProcedure
+    .input(z.object({ id: z.string().cuid() }))
+    .query(async ({ ctx, input }) => {
+      const count = await ctx.db.row.count({
+        where: {
+          table: {
+            base: { id: input.id, userId: ctx.session.user.id },
+          },
+        },
+      });
+      return { count };
     }),
 });

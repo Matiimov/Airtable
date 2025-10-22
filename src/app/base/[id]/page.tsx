@@ -30,6 +30,11 @@ export default function BasePage() {
     },
   );
 
+  const rowCountQuery = api.base.getRowCount.useQuery(
+    { id: baseId ?? "" },
+    { enabled: !!baseId },
+  );
+
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   useEffect(() => {
     if (base?.tables?.length) {
@@ -87,7 +92,7 @@ export default function BasePage() {
         limit: 50 as const,
         ...(sortBy.length > 0 ? { sortBy } : {}),
       };
-      
+
       const prev = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
         if (!oldData) return oldData;
@@ -142,6 +147,9 @@ export default function BasePage() {
         },
       );
       await utils.row.getByTableIdInfinite.invalidate(ctx.queryInput);
+      if (baseId) {
+        await utils.base.getRowCount.invalidate({ id: baseId });
+      }
       console.info(
         `Generated ${result.created.toLocaleString()} rows for testing.`,
       );
@@ -231,7 +239,9 @@ export default function BasePage() {
   const setHiddenColumnsMutation = api.view.setHiddenColumns.useMutation();
 
   useEffect(() => {
-    const arr = ((viewQuery.data?.config as unknown as { hiddenColumnIds?: string[] })?.hiddenColumnIds) ?? [];
+    const arr =
+      (viewQuery.data?.config as unknown as { hiddenColumnIds?: string[] })
+        ?.hiddenColumnIds ?? [];
     setHiddenColumnIds(arr);
   }, [viewQuery.data?.id, viewQuery.data?.config]);
 
@@ -360,7 +370,7 @@ export default function BasePage() {
 
   return (
     <main className="flex h-screen overflow-hidden bg-[#f5f7fb] pl-16">
-      <aside className="fixed left-0 top-0 z-30 flex h-screen w-16 flex-col items-center justify-between border-r border-slate-200 bg-white py-4 shadow-sm">
+      <aside className="fixed top-0 left-0 z-30 flex h-screen w-16 flex-col items-center justify-between border-r border-slate-200 bg-white py-4 shadow-sm">
         <div className="space-y-4">
           <div
             className="flex h-10 w-10 items-center justify-center rounded-lg border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
@@ -373,8 +383,15 @@ export default function BasePage() {
             className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
             title="Help"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden="true">
-              <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Question" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Question" />
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5 fill-current"
+              aria-hidden="true"
+            >
+              <use
+                href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Question"
+                xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Question"
+              />
             </svg>
           </button>
           <button
@@ -382,7 +399,10 @@ export default function BasePage() {
             title="Notifications"
           >
             <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
-              <use href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell" />
+              <use
+                href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell"
+                xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell"
+              />
             </svg>
           </button>
           <div className="relative">
@@ -409,7 +429,9 @@ export default function BasePage() {
                   className="flex w-full items-center justify-between px-4 py-2 text-left text-slate-600 transition hover:bg-slate-50"
                 >
                   <span>Account</span>
-                  <span className="text-[11px] text-slate-400">Coming soon</span>
+                  <span className="text-[11px] text-slate-400">
+                    Coming soon
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -423,22 +445,28 @@ export default function BasePage() {
           </div>
         </div>
       </aside>
-      
-      <div className="flex flex-1 flex-col overflow-hidden min-h-0">
-        <header className="border-b border-slate-200 bg-white px-8 h-[57px]">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-8 h-full">
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header className="h-[57px] border-b border-slate-200 bg-white px-8">
+          <div className="grid h-full grid-cols-[1fr_auto_1fr] items-center gap-8">
             <div className="flex items-center gap-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600 text-xs font-semibold text-white">
                 {baseInitials}
               </div>
               <button className="flex items-center gap-2 text-base font-semibold text-slate-900">
                 <span>{baseName}</span>
-                <svg viewBox="0 0 20 20" className="h-4 w-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.6">
+                <svg
+                  viewBox="0 0 20 20"
+                  className="h-4 w-4 text-slate-400"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                >
                   <path d="M6 8l4 4 4-4" />
                 </svg>
               </button>
             </div>
-            <nav className="justify-self-center flex items-center gap-6 text-sm font-medium text-slate-500">
+            <nav className="flex items-center gap-6 justify-self-center text-sm font-medium text-slate-500">
               {["Data", "Automations", "Interfaces", "Forms"].map((tab) => (
                 <button
                   key={tab}
@@ -448,10 +476,16 @@ export default function BasePage() {
                 </button>
               ))}
             </nav>
-            <div className="justify-self-end flex items-center gap-3 text-xs text-slate-500">
+            <div className="flex items-center gap-3 justify-self-end text-xs text-slate-500">
               {savingStatus === "saving" ? (
                 <span className="flex items-center gap-2">
-                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 animate-spin text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <svg
+                    viewBox="0 0 16 16"
+                    className="h-3.5 w-3.5 animate-spin text-slate-400"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  >
                     <circle cx="8" cy="8" r="6" className="opacity-25" />
                     <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
                   </svg>
@@ -460,66 +494,111 @@ export default function BasePage() {
               ) : null}
               {savingStatus === "saved" ? (
                 <span className="flex items-center gap-2 text-slate-500">
-                  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <path d="M13.5 6.75a5.5 5.5 0 1 1-2-3.94" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="m6.25 8.5 1.75 1.75 4-4" strokeLinecap="round" strokeLinejoin="round" />
+                  <svg
+                    viewBox="0 0 16 16"
+                    className="h-3.5 w-3.5 text-emerald-500"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  >
+                    <path
+                      d="M13.5 6.75a5.5 5.5 0 1 1-2-3.94"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="m6.25 8.5 1.75 1.75 4-4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
                   </svg>
                   <span>All changes saved</span>
                 </span>
               ) : null}
-              <button type="button" className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50" title="Base history">
-                <svg width="16" height="16" viewBox="0 0 16 16" className="h-4 w-4" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise" />
+              <button
+                type="button"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50"
+                title="Base history"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  className="h-4 w-4"
+                  style={{ shapeRendering: "geometricPrecision" }}
+                >
+                  <use
+                    fill="currentColor"
+                    href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise"
+                    xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ClockCounterClockwise"
+                  />
                 </svg>
               </button>
               <span>Trial: 10 days left</span>
-              <button className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 h-7 text-[13px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
-                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay" />
+              <button className="inline-flex h-7 items-center gap-2 rounded-md border border-slate-200 px-3 text-[13px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  className="flex-none"
+                  style={{ shapeRendering: "geometricPrecision" }}
+                >
+                  <use
+                    fill="currentColor"
+                    href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay"
+                    xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#SidebarPlay"
+                  />
                 </svg>
                 Launch
               </button>
-              <button className="rounded-md bg-rose-600 px-3 h-7 text-[13px] font-semibold text-white shadow-sm transition hover:bg-rose-700">Share</button>
+              <button className="h-7 rounded-md bg-rose-600 px-3 text-[13px] font-semibold text-white shadow-sm transition hover:bg-rose-700">
+                Share
+              </button>
             </div>
           </div>
         </header>
 
         {/* Top tabs bar (layer 1) */}
         <div className="border-b border-slate-200 bg-[#eaf7ff]">
-          <div className="flex items-center justify-between px-6 h-8">
+          <div className="flex h-8 items-center justify-between px-6">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="flex overflow-x-auto min-w-0 relative z-0">
+              <div className="relative z-0 flex min-w-0 overflow-x-auto">
                 <nav aria-label="Tables" className="flex flex-none">
-                <div className="flex h-8 text-[13px]">
-                  {(base?.tables ?? []).map((t) => {
-                    const active = t.id === tableId;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setSelectedTableId(t.id)}
-                        className={`relative flex items-center h-8 px-3 font-medium rounded-t-lg ${
-                          active
-                            ? "bg-white text-slate-900 -mb-px"
-                            : "text-slate-700 hover:text-slate-900 hover:bg-[#e1f2ff]"
-                        }`}
-                        title={t.name}
-                      >
-                        <span className="truncate max-w-[200px]">{t.name}</span>
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 16 16"
-                          className="ml-1 flex-none"
-                          style={{ shapeRendering: "geometricPrecision" }}
+                  <div className="flex h-8 text-[13px]">
+                    {(base?.tables ?? []).map((t) => {
+                      const active = t.id === tableId;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setSelectedTableId(t.id)}
+                          className={`relative flex h-8 items-center rounded-t-lg px-3 font-medium ${
+                            active
+                              ? "-mb-px bg-white text-slate-900"
+                              : "text-slate-700 hover:bg-[#e1f2ff] hover:text-slate-900"
+                          }`}
+                          title={t.name}
                         >
-                          <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
-                        </svg>
-                      </button>
-                    );
-                  })}
-                </div>
-              </nav>
+                          <span className="max-w-[200px] truncate">
+                            {t.name}
+                          </span>
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            className="ml-1 flex-none"
+                            style={{ shapeRendering: "geometricPrecision" }}
+                          >
+                            <use
+                              fill="currentColor"
+                              href="/icons/icon_definitions.svg#ChevronDown"
+                            />
+                          </svg>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </nav>
               </div>
               {/* Optional tables overflow chevron placeholder */}
               <button
@@ -527,8 +606,17 @@ export default function BasePage() {
                 className="flex h-8 items-center justify-center rounded px-2 text-slate-700 hover:bg-white/60"
                 type="button"
               >
-                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  className="flex-none"
+                  style={{ shapeRendering: "geometricPrecision" }}
+                >
+                  <use
+                    fill="currentColor"
+                    href="/icons/icon_definitions.svg#ChevronDown"
+                  />
                 </svg>
               </button>
 
@@ -537,14 +625,23 @@ export default function BasePage() {
                 <button
                   type="button"
                   aria-label="Add or import table"
-                  className="flex items-center h-8 rounded px-2 text-[13px] text-slate-800 hover:bg-white/60"
+                  className="flex h-8 items-center rounded px-2 text-[13px] text-slate-800 hover:bg-white/60"
                   onClick={() => {
                     setAddMenuOpen((o) => !o);
                     setNewTableOpen(false);
                   }}
                 >
-                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none my-[2px]" style={{ shapeRendering: "geometricPrecision" }}>
-                    <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    className="my-[2px] flex-none"
+                    style={{ shapeRendering: "geometricPrecision" }}
+                  >
+                    <use
+                      fill="currentColor"
+                      href="/icons/icon_definitions.svg#Plus"
+                    />
                   </svg>
                   <span className="ml-2">Add or import</span>
                 </button>
@@ -554,13 +651,17 @@ export default function BasePage() {
                     className="absolute top-full left-0 z-50 mt-1 w-[280px] min-w-[280px] rounded-xl border border-slate-200 bg-white text-sm text-slate-800 shadow-2xl"
                   >
                     <ul role="menu" className="p-3">
-                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Add a blank table</li>
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">
+                        Add a blank table
+                      </li>
                       <li
                         role="menuitem"
                         className="flex w-full cursor-pointer items-center rounded px-2 py-2 hover:bg-slate-50"
                         onClick={() => {
                           const prefix = "Table ";
-                          const existing = (base?.tables ?? []).map((t) => t.name);
+                          const existing = (base?.tables ?? []).map(
+                            (t) => t.name,
+                          );
                           let n = existing.length + 1;
                           while (existing.includes(`${prefix}${n}`)) n++;
                           setNewTableName(`${prefix}${n}`);
@@ -571,15 +672,35 @@ export default function BasePage() {
                         <span className="truncate">Start from scratch</span>
                       </li>
                       <li className="mx-1 my-2 h-px bg-slate-200" />
-                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Build with Omni</li>
-                      <li role="menuitem" className="flex w-full items-center rounded px-2 py-2 text-slate-500">
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">
+                        Build with Omni
+                      </li>
+                      <li
+                        role="menuitem"
+                        className="flex w-full items-center rounded px-2 py-2 text-slate-500"
+                      >
                         <span className="truncate">New table</span>
                       </li>
                       <li className="mx-1 my-2 h-px bg-slate-200" />
-                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">Add from other sources</li>
-                      {["Airtable base","CSV file","Google Calendar","Google Sheets","Microsoft Excel","Salesforce","Smartsheet","26 more sources..."].map((label) => (
-                        <li key={label} role="menuitem" className="flex w-full items-center rounded px-2 py-2 text-slate-500">
-                          <span className="truncate flex-auto">{label}</span>
+                      <li className="mx-1 mt-1 mb-1 text-xs text-slate-400">
+                        Add from other sources
+                      </li>
+                      {[
+                        "Airtable base",
+                        "CSV file",
+                        "Google Calendar",
+                        "Google Sheets",
+                        "Microsoft Excel",
+                        "Salesforce",
+                        "Smartsheet",
+                        "26 more sources...",
+                      ].map((label) => (
+                        <li
+                          key={label}
+                          role="menuitem"
+                          className="flex w-full items-center rounded px-2 py-2 text-slate-500"
+                        >
+                          <span className="flex-auto truncate">{label}</span>
                         </li>
                       ))}
                     </ul>
@@ -598,19 +719,42 @@ export default function BasePage() {
                           className="w-full rounded-2xl border-2 border-blue-500 px-3 py-2 text-base focus:outline-none"
                         />
                       </div>
-                      <div className="mb-2 mt-2 flex items-center justify-between">
-                        <h5 className="text-xs text-slate-500">What should each record be called?</h5>
-                        <button className="text-slate-400" aria-label="Learn more">
-                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                            <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                      <div className="mt-2 mb-2 flex items-center justify-between">
+                        <h5 className="text-xs text-slate-500">
+                          What should each record be called?
+                        </h5>
+                        <button
+                          className="text-slate-400"
+                          aria-label="Learn more"
+                        >
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            className="flex-none"
+                            style={{ shapeRendering: "geometricPrecision" }}
+                          >
+                            <use
+                              fill="currentColor"
+                              href="/icons/icon_definitions.svg#Question"
+                            />
                           </svg>
                         </button>
                       </div>
                       <div className="relative mb-2">
                         <div className="flex items-center justify-between rounded-2xl border border-slate-200 px-3 py-2 text-[13px] text-slate-500">
                           <div>Record</div>
-                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                            <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 16 16"
+                            className="flex-none"
+                            style={{ shapeRendering: "geometricPrecision" }}
+                          >
+                            <use
+                              fill="currentColor"
+                              href="/icons/icon_definitions.svg#ChevronDown"
+                            />
                           </svg>
                         </div>
                       </div>
@@ -618,14 +762,32 @@ export default function BasePage() {
                         <div className="w-20">Examples:</div>
                         <div className="flex flex-wrap gap-4">
                           <div className="flex items-center">
-                            <svg width="16" height="16" viewBox="0 0 16 16" className="mr-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                              <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 16 16"
+                              className="mr-1 flex-none"
+                              style={{ shapeRendering: "geometricPrecision" }}
+                            >
+                              <use
+                                fill="currentColor"
+                                href="/icons/icon_definitions.svg#Plus"
+                              />
                             </svg>
                             Add record
                           </div>
                           <div className="flex items-center">
-                            <svg width="16" height="16" viewBox="0 0 16 16" className="mr-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                              <use fill="currentColor" href="/icons/icon_definitions.svg#EnvelopeSimple" />
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 16 16"
+                              className="mr-1 flex-none"
+                              style={{ shapeRendering: "geometricPrecision" }}
+                            >
+                              <use
+                                fill="currentColor"
+                                href="/icons/icon_definitions.svg#EnvelopeSimple"
+                              />
                             </svg>
                             Send records
                           </div>
@@ -644,17 +806,29 @@ export default function BasePage() {
                         </button>
                         <button
                           type="button"
-                          disabled={createTable.isPending || !newTableName.trim() || !base?.id}
+                          disabled={
+                            createTable.isPending ||
+                            !newTableName.trim() ||
+                            !base?.id
+                          }
                           onClick={async () => {
                             const name = newTableName.trim();
                             if (!name || !base?.id) return;
                             try {
-                              const created = await createTable.mutateAsync({ baseId: base.id, name });
+                              const created = await createTable.mutateAsync({
+                                baseId: base.id,
+                                name,
+                              });
                               setNewTableOpen(false);
                               setAddMenuOpen(false);
                               setNewTableName("");
                               setSelectedTableId(created.id);
-                              await utils.base.getById.invalidate({ id: base.id });
+                              await utils.base.getById.invalidate({
+                                id: base.id,
+                              });
+                              await utils.base.getRowCount.invalidate({
+                                id: base.id,
+                              });
                             } catch (e) {
                               console.error(e);
                             }
@@ -669,7 +843,7 @@ export default function BasePage() {
                 ) : null}
               </div>
             </div>
-            <button className="flex items-center gap-1 h-8 rounded px-2 text-[13px] text-slate-700 hover:bg-white/60">
+            <button className="flex h-8 items-center gap-1 rounded px-2 text-[13px] text-slate-700 hover:bg-white/60">
               <span>Tools</span>
               <svg
                 viewBox="0 0 20 20"
@@ -686,16 +860,36 @@ export default function BasePage() {
 
         {/* Second controls bar (layer 2) */}
         <div className="border-b border-slate-200 bg-white">
-          <div className="flex items-center justify-between px-6 h-12 text-[13px] text-slate-600">
+          <div className="flex h-12 items-center justify-between px-6 text-[13px] text-slate-600">
             <div className="flex items-center gap-2">
               <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List" />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  className="icon flex-none"
+                  style={{ shapeRendering: "geometricPrecision" }}
+                >
+                  <use
+                    fill="currentColor"
+                    href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List"
+                    xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#List"
+                  />
                 </svg>
               </button>
               <button className="flex items-center gap-1 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
-                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
-                  <use fill="rgb(22, 110, 225)" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature" />
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  className="icon flex-none"
+                  style={{ shapeRendering: "geometricPrecision" }}
+                >
+                  <use
+                    fill="rgb(22, 110, 225)"
+                    href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature"
+                    xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature"
+                  />
                 </svg>
                 <span>Grid view</span>
               </button>
@@ -705,55 +899,119 @@ export default function BasePage() {
                 {
                   label: "Hide fields",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#EyeSlash" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#EyeSlash" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#EyeSlash"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#EyeSlash"
+                      />
                     </svg>
                   ),
                 },
                 {
                   label: "Filter",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#FunnelSimple" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#FunnelSimple" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#FunnelSimple"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#FunnelSimple"
+                      />
                     </svg>
                   ),
                 },
                 {
                   label: "Group",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Group" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Group" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Group"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Group"
+                      />
                     </svg>
                   ),
                 },
                 {
                   label: "Sort",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowsDownUp" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowsDownUp" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowsDownUp"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowsDownUp"
+                      />
                     </svg>
                   ),
                 },
                 {
                   label: "Color",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#PaintBucket" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#PaintBucket" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#PaintBucket"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#PaintBucket"
+                      />
                     </svg>
                   ),
                 },
                 {
                   label: "Share and sync",
                   icon: (
-                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                      <use fill="currentColor" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowSquareOut" xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowSquareOut" />
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowSquareOut"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowSquareOut"
+                      />
                     </svg>
                   ),
                 },
               ].map((action) => {
                 if (action.label === "Sort") {
                   return (
-                    <div key={action.label} className="relative" ref={sortContainerRef}>
+                    <div
+                      key={action.label}
+                      className="relative"
+                      ref={sortContainerRef}
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -941,12 +1199,21 @@ export default function BasePage() {
                 }
                 if (action.label === "Hide fields") {
                   const hiddenCount = hiddenColumnIds.length;
-                  const label = hiddenCount > 0 ? `${hiddenCount} hidden fields` : "Hide fields";
+                  const label =
+                    hiddenCount > 0
+                      ? `${hiddenCount} hidden fields`
+                      : "Hide fields";
                   const filteredColumns = (columns ?? []).filter((c) =>
-                    c.name.toLowerCase().includes(hideSearch.trim().toLowerCase()),
+                    c.name
+                      .toLowerCase()
+                      .includes(hideSearch.trim().toLowerCase()),
                   );
                   return (
-                    <div key={action.label} className="relative" ref={hideContainerRef}>
+                    <div
+                      key={action.label}
+                      className="relative"
+                      ref={hideContainerRef}
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -955,14 +1222,25 @@ export default function BasePage() {
                           setHideOpen((open) => !open);
                         }}
                         className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
-                          hideOpen || hiddenCount > 0 ? "bg-blue-50 text-blue-700" : ""
+                          hideOpen || hiddenCount > 0
+                            ? "bg-blue-50 text-blue-700"
+                            : ""
                         }`}
                         aria-label="Hide fields"
                         aria-haspopup="true"
                         aria-expanded={hideOpen}
                       >
-                        <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                          <use fill="currentColor" href="/icons/icon_definitions.svg#EyeSlash" />
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 16 16"
+                          className="flex-none"
+                          style={{ shapeRendering: "geometricPrecision" }}
+                        >
+                          <use
+                            fill="currentColor"
+                            href="/icons/icon_definitions.svg#EyeSlash"
+                          />
                         </svg>
                         <span>{label}</span>
                       </button>
@@ -981,14 +1259,28 @@ export default function BasePage() {
                                 className="flex h-6 w-6 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                                 aria-label="Help"
                               >
-                                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                  <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                                <svg
+                                  width="16"
+                                  height="16"
+                                  viewBox="0 0 16 16"
+                                  className="flex-none"
+                                  style={{
+                                    shapeRendering: "geometricPrecision",
+                                  }}
+                                >
+                                  <use
+                                    fill="currentColor"
+                                    href="/icons/icon_definitions.svg#Question"
+                                  />
                                 </svg>
                               </button>
                             </div>
                           </div>
                           <div className="max-h-72 overflow-auto px-2 py-1">
-                            {(filteredColumns.length > 0 ? filteredColumns : columns).map((col) => {
+                            {(filteredColumns.length > 0
+                              ? filteredColumns
+                              : columns
+                            ).map((col) => {
                               const hidden = hiddenColumnIds.includes(col.id);
                               return (
                                 <button
@@ -999,25 +1291,38 @@ export default function BasePage() {
                                 >
                                   <span
                                     className={`pill flex h-2 w-[12.8px] items-center rounded-full p-[2px] transition-colors ${
-                                      hidden ? "justify-start bg-slate-300" : "justify-end bg-emerald-500"
+                                      hidden
+                                        ? "justify-start bg-slate-300"
+                                        : "justify-end bg-emerald-500"
                                     }`}
                                   >
                                     <span className="circle h-1 w-1 rounded-full bg-white" />
                                   </span>
-                                  <span className="ml-2 mr-1 flex-none text-[12px] font-semibold text-slate-700">
+                                  <span className="mr-1 ml-2 flex-none text-[12px] font-semibold text-slate-700">
                                     {col.type === "number" ? "#" : "A"}
                                   </span>
                                   <span className="truncate">{col.name}</span>
                                   <span className="ml-auto text-slate-400">
-                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                      <use fill="currentColor" href="/icons/icon_definitions.svg#DotsSixVertical" />
+                                    <svg
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 16 16"
+                                      className="flex-none"
+                                      style={{
+                                        shapeRendering: "geometricPrecision",
+                                      }}
+                                    >
+                                      <use
+                                        fill="currentColor"
+                                        href="/icons/icon_definitions.svg#DotsSixVertical"
+                                      />
                                     </svg>
                                   </span>
                                 </button>
                               );
                             })}
                           </div>
-                          <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-2">
+                          <div className="flex items-center justify-between gap-2 px-4 pt-2 pb-2">
                             <button
                               type="button"
                               onClick={handleHideAll}
@@ -1225,7 +1530,7 @@ export default function BasePage() {
             </div>
           </div>
         </div>
-        <div className="flex-1 overflow-hidden bg-white pt-0 min-h-0">
+        <div className="min-h-0 flex-1 overflow-hidden bg-white pt-0">
           {isLoading ? (
             <p className="text-sm text-slate-500">Loading base data…</p>
           ) : isError || !base ? (
@@ -1250,6 +1555,13 @@ export default function BasePage() {
             />
           )}
         </div>
+        <footer className="flex h-[34px] shrink-0 items-center border-t border-slate-200 bg-white px-6 text-[12px] text-slate-600">
+          <span>
+            {typeof rowCountQuery.data?.count === "number"
+              ? `${rowCountQuery.data.count.toLocaleString()} record${rowCountQuery.data.count === 1 ? "" : "s"}`
+              : "—"}
+          </span>
+        </footer>
       </div>
     </main>
   );

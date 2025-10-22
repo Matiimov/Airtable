@@ -218,7 +218,8 @@ export function TableGrid({
 
   const gridRows = rowsData;
   const visibleDataColumnIds = useMemo(
-    () => columns.filter((c) => !hiddenColumnIds.includes(c.id)).map((c) => c.id),
+    () =>
+      columns.filter((c) => !hiddenColumnIds.includes(c.id)).map((c) => c.id),
     [columns, hiddenColumnIds],
   );
   const columnVisibility = useMemo<VisibilityState>(() => {
@@ -1220,7 +1221,9 @@ export function TableGrid({
                 inputMode={column.type === "number" ? "decimal" : undefined}
                 onPaste={(event) => {
                   if (column.type === "number") {
-                    const text = (event.clipboardData?.getData("text") ?? "").trim();
+                    const text = (
+                      event.clipboardData?.getData("text") ?? ""
+                    ).trim();
                     const isValid = /^-?\d*(\.\d*)?$/.test(text);
                     if (!isValid) {
                       event.preventDefault();
@@ -1355,7 +1358,13 @@ export function TableGrid({
           className="flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
           title="Add column"
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" as const }}>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            className="icon flex-none"
+            style={{ shapeRendering: "geometricPrecision" as const }}
+          >
             <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
           </svg>
         </button>
@@ -1398,10 +1407,13 @@ export function TableGrid({
   useEffect(() => {
     if (columns.length === 0) return;
     if (Object.keys(columnSizing).length > 0) return;
-    const initial = columns.reduce<ColumnSizingState>((acc, c) => {
-      acc[c.id] = 180;
-      return acc;
-    }, { __row_number: 48, __add_column: 60 } as ColumnSizingState);
+    const initial = columns.reduce<ColumnSizingState>(
+      (acc, c) => {
+        acc[c.id] = 180;
+        return acc;
+      },
+      { __row_number: 48, __add_column: 60 } as ColumnSizingState,
+    );
     setColumnSizing(initial);
   }, [columns, columnSizing]);
 
@@ -1445,7 +1457,8 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize() + ROW_HEIGHT;
+  const ghostAreaTop =
+    HEADER_HEIGHT + rowVirtualizer.getTotalSize() + ROW_HEIGHT;
 
   // IntersectionObserver-based fetching when near bottom
   useEffect(() => {
@@ -1463,15 +1476,18 @@ export function TableGrid({
       if (!root || !target) return;
       const rootMargin = `0px 0px ${computeMargin()}px 0px`;
       if (ioRef.current) ioRef.current.disconnect();
-      ioRef.current = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          ioRef.current?.unobserve(target);
-          void maybeFetchMore().finally(() => {
-            ioRef.current?.observe(target);
-          });
-        }
-      }, { root, rootMargin });
+      ioRef.current = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            ioRef.current?.unobserve(target);
+            void maybeFetchMore().finally(() => {
+              ioRef.current?.observe(target);
+            });
+          }
+        },
+        { root, rootMargin },
+      );
       ioRef.current.observe(target);
     };
 
@@ -1571,7 +1587,6 @@ export function TableGrid({
   const handleAddRow = async () => {
     await createRow.mutateAsync({ tableId });
   };
-
 
   return (
     <>
@@ -1763,17 +1778,27 @@ export function TableGrid({
       <div className="h-full overflow-x-auto bg-white">
         <div
           ref={scrollContainerRef}
-          className="relative h-full overflow-y-auto bg-white"
+          className="relative h-full overflow-y-auto bg-slate-50"
           onClick={(event) => {
             if (event.target === scrollContainerRef.current) {
               setSelectedColumnId(null);
             }
           }}
         >
-          <table className="relative z-10 table-fixed border-collapse bg-white text-sm text-slate-800" style={{ width: totalTableWidth }}>
+          <table
+            className="relative z-10 table-fixed border-collapse bg-white text-sm text-slate-800"
+            style={{ width: totalTableWidth }}
+          >
             <colgroup>
               {visibleColumns.map((c) => (
-                <col key={c.id} style={{ width: c.getSize(), minWidth: c.getSize(), maxWidth: c.getSize() }} />
+                <col
+                  key={c.id}
+                  style={{
+                    width: c.getSize(),
+                    minWidth: c.getSize(),
+                    maxWidth: c.getSize(),
+                  }}
+                />
               ))}
             </colgroup>
             <thead className="sticky top-0 z-10 bg-white">
@@ -1791,22 +1816,33 @@ export function TableGrid({
                     );
                     const lastDataHeaderId =
                       dataLeafColumns[dataLeafColumns.length - 1]?.id;
-                    const isLastDataHeader = header.column.id === lastDataHeaderId;
+                    const isLastDataHeader =
+                      header.column.id === lastDataHeaderId;
                     return (
                       <th
                         key={header.id}
                         className={`relative p-0 text-left align-middle ${
                           isAddHeader
-                            ? "border-l border-b border-r border-slate-200 bg-white"
+                            ? "border-r border-b border-l border-slate-200 bg-white"
                             : isSelectedHeader
                               ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-blue-500 bg-blue-50`
                               : isSortedHeader
                                 ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-[#f7e6e6] bg-[#f7e6e6]`
                                 : `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-white`
                         }`}
-                        style={{ width: header.getSize(), minWidth: header.getSize(), maxWidth: header.getSize() }}
+                        style={{
+                          width: header.getSize(),
+                          minWidth: header.getSize(),
+                          maxWidth: header.getSize(),
+                        }}
                       >
-                        <div className={isAddHeader ? "flex h-[32px] w-full items-center justify-center overflow-hidden" : "overflow-hidden"}>
+                        <div
+                          className={
+                            isAddHeader
+                              ? "flex h-[32px] w-full items-center justify-center overflow-hidden"
+                              : "overflow-hidden"
+                          }
+                        >
                           {flexRender(
                             header.column.columnDef.header,
                             header.getContext(),
@@ -1816,13 +1852,13 @@ export function TableGrid({
                           <div
                             onMouseDown={header.getResizeHandler()}
                             onTouchStart={header.getResizeHandler()}
-                            className="absolute right-0 top-0 z-20 h-full w-4 -mr-2 cursor-col-resize select-none touch-none"
+                            className="absolute top-0 right-0 z-20 -mr-2 h-full w-4 cursor-col-resize touch-none select-none"
                             role="separator"
                             aria-orientation="vertical"
                           />
                         ) : null}
                         {!isAddHeader && !isLastDataHeader ? (
-                          <div className="pointer-events-none absolute right-0 top-0 z-10 h-full w-px bg-slate-200" />
+                          <div className="pointer-events-none absolute top-0 right-0 z-10 h-full w-px bg-slate-200" />
                         ) : null}
                       </th>
                     );
@@ -1863,8 +1899,12 @@ export function TableGrid({
                           return (
                             <td
                               key={cell.id}
-                              className="p-0 border-l border-slate-200 bg-slate-50"
-                              style={{ width: cell.column.getSize(), minWidth: cell.column.getSize(), maxWidth: cell.column.getSize() }}
+                              className="border-l border-slate-200 bg-slate-50 p-0"
+                              style={{
+                                width: cell.column.getSize(),
+                                minWidth: cell.column.getSize(),
+                                maxWidth: cell.column.getSize(),
+                              }}
                             />
                           );
                         }
@@ -1872,14 +1912,20 @@ export function TableGrid({
                           <td
                             key={cell.id}
                             className={`p-0 first:border-l ${
-                              isLastDataCol ? "border-y border-l border-slate-200 border-r-0" :
-                              selectedColumnId === cell.column.id && row.index === 0
-                                ? "border border-blue-500"
-                                : isSortedCell
-                                  ? "border border-[#FFD4CC]"
-                                  : "border border-slate-200"
+                              isLastDataCol
+                                ? "border-y border-r-0 border-l border-slate-200"
+                                : selectedColumnId === cell.column.id &&
+                                    row.index === 0
+                                  ? "border border-blue-500"
+                                  : isSortedCell
+                                    ? "border border-[#FFD4CC]"
+                                    : "border border-slate-200"
                             }`}
-                            style={{ width: cell.column.getSize(), minWidth: cell.column.getSize(), maxWidth: cell.column.getSize() }}
+                            style={{
+                              width: cell.column.getSize(),
+                              minWidth: cell.column.getSize(),
+                              maxWidth: cell.column.getSize(),
+                            }}
                           >
                             {flexRender(
                               cell.column.columnDef.cell,
@@ -1915,7 +1961,8 @@ export function TableGrid({
                           : "border-t border-b border-slate-200"
                     } ${
                       // add right border on the last real data column only in this last row
-                      visibleColumns[visibleColumns.length - 1]?.id === "__add_column" &&
+                      visibleColumns[visibleColumns.length - 1]?.id ===
+                        "__add_column" &&
                       index === visibleColumns.length - 2 &&
                       column.id !== "__add_column"
                         ? "border-r border-slate-200"
@@ -1923,18 +1970,32 @@ export function TableGrid({
                           ? "border-r-0"
                           : ""
                     }`}
-                    style={{ width: column.getSize(), minWidth: column.getSize() }}
+                    style={{
+                      width: column.getSize(),
+                      minWidth: column.getSize(),
+                    }}
                   >
                     {index === 0 ? (
                       <button
                         type="button"
                         onClick={handleAddRow}
                         disabled={createRow.isPending}
-                        className="flex h-[32px] w-full items-center justify-center bg-transparent text-slate-400 transition hover:text-slate-600 focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="flex h-[32px] w-full items-center justify-center bg-transparent text-slate-400 transition hover:text-slate-600 focus:ring-0 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                         title="Add row"
                       >
-                        <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" as const }}>
-                          <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 16 16"
+                          className="icon flex-none"
+                          style={{
+                            shapeRendering: "geometricPrecision" as const,
+                          }}
+                        >
+                          <use
+                            fill="currentColor"
+                            href="/icons/icon_definitions.svg#Plus"
+                          />
                         </svg>
                       </button>
                     ) : null}
@@ -1953,7 +2014,7 @@ export function TableGrid({
             style={{ left: totalTableWidth, top: 0, height: HEADER_HEIGHT }}
           />
           <div
-            className="pointer-events-none absolute top-0 bottom-0 right-0 z-0 bg-slate-50"
+            className="pointer-events-none absolute top-0 right-0 bottom-0 z-0 bg-slate-50"
             style={{ left: totalTableWidth }}
           />
         </div>
