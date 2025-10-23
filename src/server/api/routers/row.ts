@@ -505,7 +505,7 @@ export const rowRouter = createTRPCRouter({
         return { created: 0 };
       }
 
-      const batchSize = 200;
+      const batchSize = 1000;
       let created = 0;
 
       for (let offset = 0; offset < rowCount; offset += batchSize) {

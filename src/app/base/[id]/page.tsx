@@ -104,7 +104,7 @@ export default function BasePage() {
       const tableId = variables.tableId;
       const queryInput = {
         tableId,
-        limit: 50 as const,
+        limit: 500 as const,
         ...(sortBy.length > 0 ? { sortBy } : {}),
       };
 
@@ -161,7 +161,7 @@ export default function BasePage() {
           return { ...oldData, pages };
         },
       );
-      await utils.row.getByTableIdInfinite.invalidate(ctx.queryInput);
+      await utils.row.getByTableIdInfinite.invalidate();
       if (ctx?.tableId) {
         await utils.table.getRowCount.invalidate({ tableId: ctx.tableId });
       }
