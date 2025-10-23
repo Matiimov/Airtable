@@ -303,8 +303,16 @@ export default function BasePage() {
   const handleGenerateRows = useCallback(async () => {
     const tId = tableId;
     if (!tId || generateBulk.isPending) return;
+    const TOTAL = 100_000;
+    const CHUNK = 10_000;
+    let created = 0;
     try {
-      await generateBulk.mutateAsync({ tableId: tId });
+      while (created < TOTAL) {
+        const remaining = TOTAL - created;
+        const size = Math.min(CHUNK, remaining);
+        await generateBulk.mutateAsync({ tableId: tId, rowCount: size });
+        created += size;
+      }
     } catch {
       // handled in onError
     }
