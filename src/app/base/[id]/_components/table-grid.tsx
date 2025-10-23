@@ -1488,6 +1488,7 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
+  const PREFETCH_ROWS = 300; // trigger fetching when this many rows remain
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // IntersectionObserver-based fetching when near bottom
@@ -1496,11 +1497,7 @@ export function TableGrid({
     const target = sentinelRef.current;
     if (!root || !target) return;
 
-    const computeMargin = () => {
-      const rowsThresholdPx = ROW_HEIGHT * 50;
-      const percentThresholdPx = root.clientHeight * 0.25;
-      return Math.max(rowsThresholdPx, percentThresholdPx);
-    };
+    const computeMargin = () => ROW_HEIGHT * PREFETCH_ROWS;
 
     const setup = () => {
       if (!root || !target) return;
@@ -1539,7 +1536,7 @@ export function TableGrid({
   useEffect(() => {
     const root = scrollContainerRef.current;
     if (!root) return;
-    const threshold = () => Math.max(ROW_HEIGHT * 50, root.clientHeight * 0.25);
+    const threshold = () => ROW_HEIGHT * PREFETCH_ROWS;
     const handler = () => {
       const distance = root.scrollHeight - root.scrollTop - root.clientHeight;
       if (distance <= threshold()) {
