@@ -38,6 +38,7 @@ type TableGridProps = {
   onActiveMatchIndexChange?: (index: number) => void;
   sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
   hiddenColumnIds?: string[];
+  highlightedColumnIds?: string[];
   filters?: Array<{
     columnId: string;
     op:
@@ -91,6 +92,7 @@ export function TableGrid({
   onActiveMatchIndexChange,
   sortBy,
   hiddenColumnIds = [],
+  highlightedColumnIds,
   filters,
 }: TableGridProps) {
   const utils = api.useUtils();
@@ -231,6 +233,10 @@ export function TableGrid({
     () =>
       columns.filter((c) => !hiddenColumnIds.includes(c.id)).map((c) => c.id),
     [columns, hiddenColumnIds],
+  );
+  const highlightedSet = useMemo(
+    () => new Set(highlightedColumnIds ?? []),
+    [highlightedColumnIds],
   );
   const columnVisibility = useMemo<VisibilityState>(() => {
     const map: VisibilityState = {};
@@ -1166,6 +1172,7 @@ export function TableGrid({
       header: () => {
         const isSelected = selectedColumnId === column.id;
         const isSorted = sortBy?.some((s) => s.columnId === column.id);
+        const isFiltered = highlightedSet.has(column.id);
         return (
           <div className="relative h-full w-full">
             <div
@@ -1186,9 +1193,11 @@ export function TableGrid({
               className={`relative z-10 flex h-full w-full items-center gap-2 rounded-[6px] px-3 py-2 text-[11px] font-semibold tracking-wide transition focus:ring-2 focus:ring-blue-400 focus:outline-none ${
                 isSelected
                   ? "bg-blue-50 text-blue-700"
-                  : isSorted
-                    ? "bg-[#f7e6e6] text-slate-700"
-                    : "bg-white text-slate-600 hover:bg-slate-100"
+                  : isFiltered
+                    ? "bg-[#f6fef9] text-slate-600 hover:bg-[#eefbf4]"
+                    : isSorted
+                      ? "bg-[#f7e6e6] text-slate-700"
+                      : "bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
               <ColumnTypeIcon type={column.type} />
@@ -1834,6 +1843,7 @@ export function TableGrid({
                   {headerGroup.headers.map((header) => {
                     const isSelectedHeader =
                       selectedColumnId === header.column.id;
+                    const isFilteredHeader = highlightedSet.has(header.column.id);
                     const isSortedHeader = sortBy?.some(
                       (s) => s.columnId === header.column.id,
                     );
@@ -1853,9 +1863,11 @@ export function TableGrid({
                             ? "border-r border-b border-l border-slate-200 bg-white"
                             : isSelectedHeader
                               ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-blue-500 bg-blue-50`
-                              : isSortedHeader
-                                ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-[#f7e6e6] bg-[#f7e6e6]`
-                                : `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-white`
+                              : isFilteredHeader
+                                ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#f6fef9]`
+                                : isSortedHeader
+                                  ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-[#f7e6e6] bg-[#f7e6e6]`
+                                  : `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-white`
                         }`}
                         style={{
                           width: header.getSize(),
@@ -1903,7 +1915,6 @@ export function TableGrid({
                   />
                 </tr>
               ) : null}
-
               {virtualItems.map((virtualRow) => {
                 const row = tableRows[virtualRow.index];
                 if (!row) return null;
@@ -1925,14 +1936,16 @@ export function TableGrid({
                         const isAddCol = cell.column.id === "__add_column";
                         const isLastDataCol =
                           cell.column.id === lastDataColumnId;
-                        const isRowNumberCol = cell.column.id === "__row_number";
-                        const cellMatchesInRow = !!rowMatches && rowMatches.has(cell.column.id) && isSearching;
+                        const isRowNumberCol =
+                          cell.column.id === "__row_number";
+                        const cellMatchesInRow =
+                          !!rowMatches && rowMatches.has(cell.column.id) && isSearching;
                         const isActiveMatchCell =
                           cellMatchesInRow &&
                           matchCells[activeMatchIndex]?.rowId === row.original.id &&
                           matchCells[activeMatchIndex]?.columnId === cell.column.id;
                         const isSelectedCol = selectedColumnId === cell.column.id;
-                        // Choose full-cell background at the td level
+                        const isFilteredCol = highlightedSet.has(cell.column.id);
                         const bgClass = isAddCol
                           ? "bg-slate-50"
                           : isRowNumberCol && isRowMatchHighlighted
@@ -1941,9 +1954,11 @@ export function TableGrid({
                               ? (isActiveMatchCell ? "bg-amber-200" : "bg-amber-100")
                               : isSelectedCol
                                 ? "bg-blue-50"
-                                : isSortedCell
-                                  ? "bg-[#f7e6e6]"
-                                  : "bg-white";
+                                : isFilteredCol
+                                  ? "bg-emerald-50"
+                                  : isSortedCell
+                                    ? "bg-[#f7e6e6]"
+                                    : "bg-white";
                         if (isAddCol) {
                           return (
                             <td
@@ -1966,9 +1981,11 @@ export function TableGrid({
                                 : selectedColumnId === cell.column.id &&
                                     row.index === 0
                                   ? "border border-blue-500"
-                                  : isSortedCell
-                                    ? "border border-[#FFD4CC]"
-                                    : "border border-slate-200"
+                                  : isFilteredCol
+                                    ? "border border-slate-200"
+                                    : isSortedCell
+                                      ? "border border-[#FFD4CC]"
+                                      : "border border-slate-200"
                             } ${bgClass}`}
                             style={{
                               width: cell.column.getSize(),
@@ -1987,7 +2004,6 @@ export function TableGrid({
                   </tr>
                 );
               })}
-
               {paddingBottom > 0 ? (
                 <tr>
                   <td
