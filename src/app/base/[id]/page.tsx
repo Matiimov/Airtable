@@ -30,7 +30,6 @@ export default function BasePage() {
     },
   );
 
-
   // Mark this base as opened so Home shows fresh relative time
   const touchOpened = api.base.touchOpened.useMutation({
     onSuccess: async () => {
@@ -504,6 +503,8 @@ export default function BasePage() {
               </div>
             ) : null}
           </div>
+          {/* Bottom border overlay for the bar (kept at root so active tabs can overlap cleanly) */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-slate-200" />
         </div>
       </aside>
 
@@ -620,23 +621,25 @@ export default function BasePage() {
         </header>
 
         {/* Top tabs bar (layer 1) */}
-        <div className="border-b border-slate-200 bg-[#eaf7ff]">
-          <div className="flex h-8 items-center justify-between px-6">
+        <div className="relative bg-[#eaf7ff]">
+          <div className="flex h-8 items-center justify-between pr-6 pl-0">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="relative z-0 flex min-w-0 overflow-x-auto">
+              <div className="relative z-0 flex min-w-0 h-8 overflow-x-auto overflow-y-hidden no-scrollbar">
                 <nav aria-label="Tables" className="flex flex-none">
                   <div className="flex h-8 text-[13px]">
-                    {(base?.tables ?? []).map((t) => {
+                    {(base?.tables ?? []).map((t, idx) => {
                       const active = t.id === tableId;
+                      const isFirst = idx === 0;
+                      const isLast = idx === ((base?.tables ?? []).length - 1);
                       return (
                         <button
                           key={t.id}
                           type="button"
                           onClick={() => setSelectedTableId(t.id)}
-                          className={`relative flex h-8 items-center rounded-t-lg px-3 font-medium ${
+                          className={`relative flex h-8 items-center rounded-tl-lg rounded-tr-none px-3 font-medium focus:outline-none ${
                             active
-                              ? "-mb-px bg-white text-slate-900"
-                              : "text-slate-700 hover:bg-[#e1f2ff] hover:text-slate-900"
+                              ? `-mb-px ${!isLast ? '-mr-px' : ''} z-10 bg-white text-slate-900 ${isFirst ? 'border-r border-t' : 'border-x border-t'} border-slate-200 after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-[-1px] after:h-px after:bg-white`
+                              : "rounded-tl-none rounded-tr-lg text-slate-700 hover:bg-[#e1f2ff] hover:text-slate-900"
                           }`}
                           title={t.name}
                         >
@@ -884,8 +887,12 @@ export default function BasePage() {
                               setAddMenuOpen(false);
                               setNewTableName("");
                               setSelectedTableId(created.id);
-                              await utils.base.getById.invalidate({ id: base.id });
-                              await utils.table.getRowCount.invalidate({ tableId: created.id });
+                              await utils.base.getById.invalidate({
+                                id: base.id,
+                              });
+                              await utils.table.getRowCount.invalidate({
+                                tableId: created.id,
+                              });
                             } catch (e) {
                               console.error(e);
                             }

@@ -106,12 +106,13 @@ export function TableGrid({
   const savingVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const suppressRefocusOnBlurRef = useRef(false);
   const trimmedSearch = searchTerm.trim();
   const isSearching = trimmedSearch.length > 0;
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 50 as const, // Aggressive reduction for much better performance
+      limit: 500 as const, // Larger page size to reduce request count
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
       ...(filters && filters.length > 0 ? { filters } : {}),
     }),
@@ -123,7 +124,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 50 as const, // Aggressive reduction for much better performance
+            limit: 500 as const, // Larger page size to reduce request count
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
             ...(filters && filters.length > 0 ? { filters } : {}),
           }
@@ -157,7 +158,7 @@ export function TableGrid({
     searchQueryInput ?? {
       tableId,
       query: trimmedSearch,
-      limit: 50 as const, // Aggressive reduction for much better performance
+      limit: 500 as const, // Larger page size to reduce request count
     },
     {
       getNextPageParam: (lastPage) => lastPage.nextCursor,
@@ -835,7 +836,10 @@ export function TableGrid({
   );
 
   const commitEditing = useCallback(
-    (nextCell?: { rowId: string; columnId: string } | null) => {
+    (
+      nextCell?: { rowId: string; columnId: string } | null,
+      options?: { refocus?: boolean },
+    ) => {
       if (!editingCell) return;
 
       const { rowId, columnId } = editingCell;
@@ -901,7 +905,10 @@ export function TableGrid({
         setEditingCell(null);
         setEditingValue("");
         setValidationError(null);
-        focusCell(currentCell);
+        const shouldRefocus = options?.refocus ?? true;
+        if (shouldRefocus) {
+          focusCell(currentCell);
+        }
       }
 
       if (!hasChanged) {
@@ -1142,8 +1149,8 @@ export function TableGrid({
         const baseClasses =
           "flex w-full min-h-[32px] items-center justify-center px-2 text-xs font-medium transition-colors";
         const colorClasses = isMatchRow
-          ? "bg-amber-100 text-slate-500"
-          : "bg-white text-slate-400";
+          ? "text-slate-500"
+          : "text-slate-400";
         return (
           <div className={`${baseClasses} ${colorClasses}`}>
             {row.index + 1}
@@ -1215,14 +1222,14 @@ export function TableGrid({
           matchCells[activeMatchIndex]?.columnId === column.id;
         const isSelectedColumn = selectedColumnId === column.id;
         const isSortedColumn = sortBy?.some((s) => s.columnId === column.id);
-        const matchStyle = cellMatches
+        const textClass = cellMatches
           ? isActiveMatch
-            ? "bg-amber-200 text-amber-900"
-            : "bg-amber-100 text-amber-800"
+            ? "text-amber-900"
+            : "text-amber-800"
           : isSelectedColumn
-            ? "bg-blue-50 text-blue-700"
+            ? "text-blue-700"
             : isSortedColumn
-              ? "bg-[#f7e6e6] text-slate-700"
+              ? "text-slate-700"
               : "";
         const outlineClass =
           isSelectedColumn && row.index === 0
@@ -1261,7 +1268,12 @@ export function TableGrid({
                   setEditingValue(next);
                   setValidationError(null);
                 }}
-                onBlur={() => commitEditing(null)}
+                onBlur={() => {
+                  commitEditing(null, {
+                    refocus: !suppressRefocusOnBlurRef.current,
+                  });
+                  suppressRefocusOnBlurRef.current = false;
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -1298,6 +1310,7 @@ export function TableGrid({
             onMouseDown={(event) => {
               event.preventDefault();
               setSelectedColumnId(null);
+              suppressRefocusOnBlurRef.current = true;
               focusCell({ rowId: row.original.id, columnId: column.id });
             }}
             onClick={() => {
@@ -1340,7 +1353,7 @@ export function TableGrid({
               isFocused
                 ? "border-blue-500 ring-2 ring-blue-400 ring-offset-1"
                 : ""
-            } ${outlineClass} ${isPending ? "opacity-70" : ""} ${matchStyle}`}
+            } ${outlineClass} ${isPending ? "opacity-70" : ""} ${textClass}`}
           >
             <span className="block truncate text-ellipsis whitespace-nowrap">
               {displayValue}
@@ -1555,8 +1568,8 @@ export function TableGrid({
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      const MIN_ROWS = 200;
-      const pageSize = 50; // must match queryInput.limit
+      const MIN_ROWS = 500;
+      const pageSize = 500; // must match queryInput.limit
       const current = rowsData.length;
       const needed = Math.max(0, MIN_ROWS - current);
       const toFetch = Math.min(5, Math.ceil(needed / pageSize)); // hard cap
@@ -1905,6 +1918,9 @@ export function TableGrid({
                       );
                       const lastDataColumnId =
                         dataLeafColumns[dataLeafColumns.length - 1]?.id;
+                      const rowMatches = matchLookup.get(row.original.id);
+                      const isRowMatchHighlighted =
+                        isSearching && rowMatches && rowMatches.size > 0;
                       return row.getVisibleCells().map((cell) => {
                         const isSortedCell = sortBy?.some(
                           (s) => s.columnId === cell.column.id,
@@ -1912,6 +1928,25 @@ export function TableGrid({
                         const isAddCol = cell.column.id === "__add_column";
                         const isLastDataCol =
                           cell.column.id === lastDataColumnId;
+                        const isRowNumberCol = cell.column.id === "__row_number";
+                        const cellMatchesInRow = !!rowMatches && rowMatches.has(cell.column.id) && isSearching;
+                        const isActiveMatchCell =
+                          cellMatchesInRow &&
+                          matchCells[activeMatchIndex]?.rowId === row.original.id &&
+                          matchCells[activeMatchIndex]?.columnId === cell.column.id;
+                        const isSelectedCol = selectedColumnId === cell.column.id;
+                        // Choose full-cell background at the td level
+                        const bgClass = isAddCol
+                          ? "bg-slate-50"
+                          : isRowNumberCol && isRowMatchHighlighted
+                            ? "bg-amber-100"
+                            : cellMatchesInRow
+                              ? (isActiveMatchCell ? "bg-amber-200" : "bg-amber-100")
+                              : isSelectedCol
+                                ? "bg-blue-50"
+                                : isSortedCell
+                                  ? "bg-[#f7e6e6]"
+                                  : "bg-white";
                         if (isAddCol) {
                           return (
                             <td
@@ -1937,7 +1972,7 @@ export function TableGrid({
                                   : isSortedCell
                                     ? "border border-[#FFD4CC]"
                                     : "border border-slate-200"
-                            }`}
+                            } ${bgClass}`}
                             style={{
                               width: cell.column.getSize(),
                               minWidth: cell.column.getSize(),
