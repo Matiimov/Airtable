@@ -22,7 +22,7 @@ export const rowRouter = createTRPCRouter({
     .input(
       z.object({
         tableId: z.string(),
-        cursor: z.string().cuid().optional(),
+        cursor: z.string().optional(),
         limit: z.number().int().min(1).max(500).optional(),
         sortBy: z
           .array(
@@ -266,7 +266,7 @@ export const rowRouter = createTRPCRouter({
       z.object({
         tableId: z.string(),
         query: z.string().min(1),
-        cursor: z.string().cuid().optional(),
+        cursor: z.string().optional(),
         limit: z.number().int().min(1).max(500).optional(),
         sortBy: z
           .array(
@@ -505,33 +505,83 @@ export const rowRouter = createTRPCRouter({
         return { created: 0 };
       }
 
-      const batchSize = 1000;
-      let created = 0;
+      // Use lightweight generators but keep Prisma createMany so Prisma supplies CUID ids
+      const WORDS = [
+        "lorem","ipsum","dolor","sit","amet","consectetur","adipiscing","elit",
+        "sed","do","eiusmod","tempor","incididunt","ut","labore","et","dolore",
+        "magna","aliqua","ut","enim","ad","minim","veniam","quis","nostrud",
+        "exercitation","ullamco","laboris","nisi","ut","aliquip","ex","ea","commodo",
+        "consequat","duis","aute","irure","dolor","in","reprehenderit","in","voluptate",
+        "velit","esse","cillum","dolore","eu","fugiat","nulla","pariatur","excepteur",
+        "sint","occaecat","cupidatat","non","proident","sunt","in","culpa"
+      ];
+      const fastWords = () =>
+        `${WORDS[(Math.random()*WORDS.length)|0]} ${WORDS[(Math.random()*WORDS.length)|0]} ${WORDS[(Math.random()*WORDS.length)|0]}`;
 
-      for (let offset = 0; offset < rowCount; offset += batchSize) {
-        const size = Math.min(batchSize, rowCount - offset);
-        const batch = Array.from({ length: size }).map(() => {
-          const data: Record<string, Prisma.InputJsonValue> = {};
-          for (const column of table.columns) {
-            if (column.type === "number") {
-              data[column.id] = faker.number.int({ min: 0, max: 10_000 });
-            } else {
-              data[column.id] = faker.lorem.words(3);
-            }
+      const useDbFastPath = process.env.FAST_BULK_INSERT === '1';
+      if (useDbFastPath) {
+        // Build jsonb_build_object column/value pairs once
+        const jsonPairs: Prisma.Sql[] = [];
+        for (const column of table.columns) {
+          const key = Prisma.sql`${column.id}`; // parameterized text key
+          const valueExpr =
+            column.type === "number"
+              ? Prisma.sql`floor(random()*10001)::int`
+              : Prisma.sql`substr(md5(random()::text),1,6) || ' ' || substr(md5(random()::text),1,6) || ' ' || substr(md5(random()::text),1,6)`;
+          jsonPairs.push(key, valueExpr);
+        }
+
+        const batchSize = 10_000; // large chunks for minimal round-trips
+        let created = 0;
+
+        await ctx.db.$transaction(async (tx) => {
+          for (let offset = 0; offset < rowCount; offset += batchSize) {
+            const size = Math.min(batchSize, rowCount - offset);
+            const inserted = await tx.$executeRaw(Prisma.sql`
+              INSERT INTO "Row" ("id", "tableId", "data", "createdAt", "updatedAt")
+              SELECT
+                -- Lexicographically-increasing unique ID that sorts after existing CUIDs and across batches
+                'z'
+                || to_char(CLOCK_TIMESTAMP(), 'YYYYMMDDHH24MISSMS')
+                || '-' || lpad((txid_current()%100000)::text, 5, '0')
+                || '-' || lpad((${offset})::text, 7, '0')
+                || '-' || lpad(gs::text, 6, '0') as id,
+                ${table.id},
+                jsonb_build_object(${Prisma.join(jsonPairs)}),
+                NOW(), NOW()
+              FROM generate_series(1, ${size}) as gs;
+            `);
+            if (typeof inserted === 'number') created += inserted;
           }
-          return {
-            tableId: table.id,
-            data,
-          };
         });
 
-        const result = await ctx.db.row.createMany({
-          data: batch,
+        return { created };
+      } else {
+        // Fallback: Prisma createMany with lightweight generators
+        const batchSize = 2000; // larger batches to reduce round-trips
+        let created = 0;
+
+        await ctx.db.$transaction(async (tx) => {
+          for (let offset = 0; offset < rowCount; offset += batchSize) {
+            const size = Math.min(batchSize, rowCount - offset);
+            const batch = Array.from({ length: size }).map(() => {
+              const data: Record<string, Prisma.InputJsonValue> = {};
+              for (const column of table.columns) {
+                if (column.type === "number") {
+                  data[column.id] = Math.floor(Math.random() * 10_001);
+                } else {
+                  data[column.id] = fastWords();
+                }
+              }
+              return { tableId: table.id, data };
+            });
+            const result = await tx.row.createMany({ data: batch });
+            created += result.count;
+          }
         });
-        created += result.count;
+
+        return { created };
       }
-
-      return { created };
     }),
 
   updateCell: protectedProcedure
