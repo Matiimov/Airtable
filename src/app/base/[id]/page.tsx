@@ -99,7 +99,9 @@ export default function BasePage() {
   const [filterRules, setFilterRules] = useState<
     Array<{ id: string; columnId: string | null; op: string; value: string }>
   >([]);
-  const [filterFieldMenuOpen, setFilterFieldMenuOpen] = useState<string | null>(null);
+  const [filterFieldMenuOpen, setFilterFieldMenuOpen] = useState<string | null>(
+    null,
+  );
   const [filterOpMenuOpen, setFilterOpMenuOpen] = useState<string | null>(null);
   const [filterFieldSearch, setFilterFieldSearch] = useState("");
   const [hiddenColumnIds, setHiddenColumnIds] = useState<string[]>([]);
@@ -272,7 +274,14 @@ export default function BasePage() {
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [addMenuOpen, newTableOpen, hideOpen, sortOpen, sortEditorOpen, filterOpen]);
+  }, [
+    addMenuOpen,
+    newTableOpen,
+    hideOpen,
+    sortOpen,
+    sortEditorOpen,
+    filterOpen,
+  ]);
 
   const viewQuery = api.view.getOrCreateDefaultByTableId.useQuery(
     { tableId: tableId ?? "" },
@@ -353,17 +362,25 @@ export default function BasePage() {
       if (!col) continue;
       if (col.type === "number") {
         if (r.op === "is empty" || r.op === "is not empty") {
-          out.push({ columnId: r.columnId, op: r.op === "is empty" ? "is_empty" : "is_not_empty" });
+          out.push({
+            columnId: r.columnId,
+            op: r.op === "is empty" ? "is_empty" : "is_not_empty",
+          });
           continue;
         }
         const num = parseFloat(String(r.value ?? "").trim());
         if (!Number.isFinite(num)) continue; // skip invalid numeric input
-        if (r.op === "greater than") out.push({ columnId: r.columnId, op: "gt", value: num });
-        else if (r.op === "smaller than") out.push({ columnId: r.columnId, op: "lt", value: num });
+        if (r.op === "greater than")
+          out.push({ columnId: r.columnId, op: "gt", value: num });
+        else if (r.op === "smaller than")
+          out.push({ columnId: r.columnId, op: "lt", value: num });
       } else {
         // text
         if (r.op === "is empty" || r.op === "is not empty") {
-          out.push({ columnId: r.columnId, op: r.op === "is empty" ? "is_empty" : "is_not_empty" });
+          out.push({
+            columnId: r.columnId,
+            op: r.op === "is empty" ? "is_empty" : "is_not_empty",
+          });
           continue;
         }
         const val = String(r.value ?? "").trim();
@@ -1175,13 +1192,20 @@ export default function BasePage() {
                       {
                         id: `f-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
                         columnId: first?.id ?? null,
-                        op: first?.type === "number" ? "greater than" : "contains",
+                        op:
+                          first?.type === "number"
+                            ? "greater than"
+                            : "contains",
                         value: "",
                       },
                     ]);
                   };
                   return (
-                    <div key={action.label} className="relative" ref={filterContainerRef}>
+                    <div
+                      key={action.label}
+                      className="relative"
+                      ref={filterContainerRef}
+                    >
                       <button
                         type="button"
                         onClick={() => {
@@ -1190,7 +1214,8 @@ export default function BasePage() {
                           setHideOpen(false);
                           setSearchOpen(false);
                           setFilterOpen((o) => !o);
-                          if (!filterOpen && filterRules.length === 0) addDefaultRule();
+                          if (!filterOpen && filterRules.length === 0)
+                            addDefaultRule();
                         }}
                         className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 transition ${
                           activeFilterNames.length > 0
@@ -1207,133 +1232,454 @@ export default function BasePage() {
                       </button>
                       {filterOpen ? (
                         <div className="absolute top-full right-0 z-30 mt-2 w-[520px] rounded-md border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
-                          <div className="px-4 pt-1.5 pb-2 text-[13px] text-slate-500">In this view, show records</div>
+                          <div className="px-4 pt-1.5 pb-2 text-[13px] text-slate-500">
+                            In this view, show records
+                          </div>
                           <div className="px-4 pt-2 pb-3">
                             <div className="space-y-2">
-                            {filterRules.map((rule) => {
-                              const col = columns.find((c) => c.id === rule.columnId) ?? null;
-                              const isNumber = col?.type === "number";
-                              const ops = isNumber ? ["greater than", "smaller than"] : ["is not empty", "is empty", "contains", "not contains", "equal to"];
-                              const noValue = rule.op === "is empty" || rule.op === "is not empty";
-                              return (
-                                <div key={rule.id} className="flex items-center">
-                                  <div className="flex items-center px-2 text-[12px] text-slate-700" style={{ width: "4rem", height: "28px" }}>Where</div>
-                                  <div className="flex flex-auto items-center pr-0" style={{ height: "28px" }}>
-                                    <div className="flex items-stretch content-box rounded-md border border-slate-300">
-                                      {/* Field segment */}
-                                      <div className="flex items-stretch border-r border-slate-300" style={{ width: "220px", height: "28px" }}>
-                                        <div className="relative flex w-full items-center">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setFilterOpMenuOpen(null);
-                                              setFilterFieldMenuOpen((open) => (open === rule.id ? null : rule.id));
-                                              setFilterFieldSearch("");
-                                            }}
-                                            className="flex w-full items-center justify-between px-2 text-left text-[12px] text-slate-700"
-                                          >
-                                            <span className="truncate">{col?.name ?? "Select field"}</span>
-                                            <svg width="16" height="16" viewBox="0 0 16 16" className="ml-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                              <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
-                                            </svg>
-                                          </button>
+                              {filterRules.map((rule) => {
+                                const col =
+                                  columns.find((c) => c.id === rule.columnId) ??
+                                  null;
+                                const isNumber = col?.type === "number";
+                                const ops = isNumber
+                                  ? ["greater than", "smaller than"]
+                                  : [
+                                      "is not empty",
+                                      "is empty",
+                                      "contains",
+                                      "not contains",
+                                      "equal to",
+                                    ];
+                                const noValue =
+                                  rule.op === "is empty" ||
+                                  rule.op === "is not empty";
+                                return (
                                   <div
-                                    role="button"
-                                    tabIndex={0}
-                                    aria-roledescription="sortable"
-                                    aria-disabled={false}
-                                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                    key={rule.id}
+                                    className="flex items-center"
                                   >
-                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                      <use fill="currentColor" href="/icons/icon_definitions.svg#DotsSixVertical" />
-                                    </svg>
-                                  </div>
-                                          {filterFieldMenuOpen === rule.id ? (
-                                            <div className="absolute left-0 top-full z-40 mt-2 w-[280px] max-h-60 overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
-                                              <div className="px-4 py-2">
-                                                <div className="flex items-center gap-2 text-[13px] text-slate-400">
-                                                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-blue-600" style={{ shapeRendering: "geometricPrecision" }}>
-                                                    <use fill="currentColor" href="/icons/icon_definitions.svg#MagnifyingGlass" />
-                                                  </svg>
-                                                  <input type="text" value={filterFieldSearch} onChange={(e) => setFilterFieldSearch(e.target.value)} placeholder="Find a field" className="w-full bg-transparent placeholder-slate-400 outline-none" />
+                                    <div
+                                      className="flex items-center px-2 text-[12px] text-slate-700"
+                                      style={{ width: "4rem", height: "28px" }}
+                                    >
+                                      Where
+                                    </div>
+                                    <div
+                                      className="flex flex-auto items-center pr-0"
+                                      style={{ height: "28px" }}
+                                    >
+                                      <div className="content-box flex items-stretch rounded-md border border-slate-300">
+                                        {/* Field segment */}
+                                        <div
+                                          className="flex items-stretch border-r border-slate-300"
+                                          style={{
+                                            width: "220px",
+                                            height: "28px",
+                                          }}
+                                        >
+                                          <div className="relative flex w-full items-center">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setFilterOpMenuOpen(null);
+                                                setFilterFieldMenuOpen(
+                                                  (open) =>
+                                                    open === rule.id
+                                                      ? null
+                                                      : rule.id,
+                                                );
+                                                setFilterFieldSearch("");
+                                              }}
+                                              className="flex w-full items-center justify-between px-2 text-left text-[12px] text-slate-700"
+                                            >
+                                              <span className="truncate">
+                                                {col?.name ?? "Select field"}
+                                              </span>
+                                              <svg
+                                                width="16"
+                                                height="16"
+                                                viewBox="0 0 16 16"
+                                                className="ml-1 flex-none"
+                                                style={{
+                                                  shapeRendering:
+                                                    "geometricPrecision",
+                                                }}
+                                              >
+                                                <use
+                                                  fill="currentColor"
+                                                  href="/icons/icon_definitions.svg#ChevronDown"
+                                                />
+                                              </svg>
+                                            </button>
+                                            <div
+                                              role="button"
+                                              tabIndex={0}
+                                              aria-roledescription="sortable"
+                                              aria-disabled={false}
+                                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                                            >
+                                              <svg
+                                                width="16"
+                                                height="16"
+                                                viewBox="0 0 16 16"
+                                                className="flex-none"
+                                                style={{
+                                                  shapeRendering:
+                                                    "geometricPrecision",
+                                                }}
+                                              >
+                                                <use
+                                                  fill="currentColor"
+                                                  href="/icons/icon_definitions.svg#DotsSixVertical"
+                                                />
+                                              </svg>
+                                            </div>
+                                            {filterFieldMenuOpen === rule.id ? (
+                                              <div className="absolute top-full left-0 z-40 mt-2 max-h-60 w-[280px] overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                                                <div className="px-4 py-2">
+                                                  <div className="flex items-center gap-2 text-[13px] text-slate-400">
+                                                    <svg
+                                                      width="16"
+                                                      height="16"
+                                                      viewBox="0 0 16 16"
+                                                      className="flex-none text-blue-600"
+                                                      style={{
+                                                        shapeRendering:
+                                                          "geometricPrecision",
+                                                      }}
+                                                    >
+                                                      <use
+                                                        fill="currentColor"
+                                                        href="/icons/icon_definitions.svg#MagnifyingGlass"
+                                                      />
+                                                    </svg>
+                                                    <input
+                                                      type="text"
+                                                      value={filterFieldSearch}
+                                                      onChange={(e) =>
+                                                        setFilterFieldSearch(
+                                                          e.target.value,
+                                                        )
+                                                      }
+                                                      placeholder="Find a field"
+                                                      className="w-full bg-transparent placeholder-slate-400 outline-none"
+                                                    />
+                                                  </div>
+                                                </div>
+                                                <div className="space-y-0.5 py-1">
+                                                  {columns
+                                                    .filter((c) =>
+                                                      c.name
+                                                        .toLowerCase()
+                                                        .includes(
+                                                          filterFieldSearch
+                                                            .trim()
+                                                            .toLowerCase(),
+                                                        ),
+                                                    )
+                                                    .map((c) => (
+                                                      <button
+                                                        key={c.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                          setFilterRules(
+                                                            (prev) =>
+                                                              prev.map((r) =>
+                                                                r.id === rule.id
+                                                                  ? {
+                                                                      ...r,
+                                                                      columnId:
+                                                                        c.id,
+                                                                      op:
+                                                                        c.type ===
+                                                                        "number"
+                                                                          ? "greater than"
+                                                                          : "contains",
+                                                                    }
+                                                                  : r,
+                                                              ),
+                                                          );
+                                                          setFilterFieldMenuOpen(
+                                                            null,
+                                                          );
+                                                        }}
+                                                        className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] text-slate-700 transition hover:bg-slate-50"
+                                                      >
+                                                        <svg
+                                                          width="16"
+                                                          height="16"
+                                                          viewBox="0 0 16 16"
+                                                          className="icon flex-none"
+                                                          style={{
+                                                            shapeRendering:
+                                                              "geometricPrecision",
+                                                          }}
+                                                        >
+                                                          <use
+                                                            fill="currentColor"
+                                                            href={
+                                                              c.type ===
+                                                              "number"
+                                                                ? "/icons/icon_definitions.svg#HashStraight"
+                                                                : "/icons/icon_definitions.svg#TextAlt"
+                                                            }
+                                                          />
+                                                        </svg>
+                                                        <span>{c.name}</span>
+                                                      </button>
+                                                    ))}
                                                 </div>
                                               </div>
-                                              <div className="space-y-0.5 py-1">
-                                                {columns
-                                                  .filter((c) => c.name.toLowerCase().includes(filterFieldSearch.trim().toLowerCase()))
-                                                  .map((c) => (
-                                                    <button key={c.id} type="button" onClick={() => { setFilterRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, columnId: c.id, op: c.type === "number" ? "greater than" : "contains" } : r))); setFilterFieldMenuOpen(null); }} className="flex w-full items-center gap-3 px-4 py-2 text-left text-[13px] text-slate-700 transition hover:bg-slate-50">
-                                                      <svg width="16" height="16" viewBox="0 0 16 16" className="icon flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                                        <use fill="currentColor" href={c.type === "number" ? "/icons/icon_definitions.svg#HashStraight" : "/icons/icon_definitions.svg#TextAlt"} />
-                                                      </svg>
-                                                      <span>{c.name}</span>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                        {/* Operator segment */}
+                                        <div
+                                          className="flex shrink-0 items-stretch border-r border-slate-300"
+                                          style={{
+                                            width: "120px",
+                                            minWidth: "120px",
+                                            maxWidth: "120px",
+                                            height: "28px",
+                                          }}
+                                        >
+                                          <div className="relative flex w-full items-center">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setFilterFieldMenuOpen(null);
+                                                setFilterOpMenuOpen((open) =>
+                                                  open === rule.id
+                                                    ? null
+                                                    : rule.id,
+                                                );
+                                              }}
+                                              className="flex w-full min-w-0 items-center justify-between px-2 text-left text-[12px] text-slate-700"
+                                            >
+                                              <span className="truncate">
+                                                {rule.op}
+                                              </span>
+                                              <svg
+                                                width="16"
+                                                height="16"
+                                                viewBox="0 0 16 16"
+                                                className="ml-1 flex-none"
+                                                style={{
+                                                  shapeRendering:
+                                                    "geometricPrecision",
+                                                }}
+                                              >
+                                                <use
+                                                  fill="currentColor"
+                                                  href="/icons/icon_definitions.svg#ChevronDown"
+                                                />
+                                              </svg>
+                                            </button>
+                                            {filterOpMenuOpen === rule.id ? (
+                                              <div className="absolute top-full left-0 z-40 mt-2 max-h-60 w-[200px] overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                                                <div className="py-1">
+                                                  {ops.map((o) => (
+                                                    <button
+                                                      key={o}
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setFilterRules((prev) =>
+                                                          prev.map((r) =>
+                                                            r.id === rule.id
+                                                              ? { ...r, op: o }
+                                                              : r,
+                                                          ),
+                                                        );
+                                                        setFilterOpMenuOpen(
+                                                          null,
+                                                        );
+                                                      }}
+                                                      className="flex w-full items-center px-4 py-2 text-left hover:bg-slate-50"
+                                                    >
+                                                      {o}
                                                     </button>
                                                   ))}
+                                                </div>
                                               </div>
-                                            </div>
-                                          ) : null}
+                                            ) : null}
+                                          </div>
                                         </div>
-                                      </div>
-                                      {/* Operator segment */}
-                                      <div className="flex shrink-0 items-stretch border-r border-slate-300" style={{ width: "120px", minWidth: "120px", maxWidth: "120px", height: "28px" }}>
-                                        <div className="relative flex w-full items-center">
-                                          <button type="button" onClick={() => { setFilterFieldMenuOpen(null); setFilterOpMenuOpen((open) => (open === rule.id ? null : rule.id)); }} className="min-w-0 flex w-full items-center justify-between px-2 text-left text-[12px] text-slate-700">
-                                            <span className="truncate">{rule.op}</span>
-                                            <svg width="16" height="16" viewBox="0 0 16 16" className="ml-1 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                              <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                                        {/* Value segment */}
+                                        <div
+                                          className="flex flex-auto items-stretch overflow-hidden border-r border-slate-300"
+                                          style={{ height: "28px" }}
+                                        >
+                                          <input
+                                            type="text"
+                                            placeholder="Enter a value"
+                                            value={rule.value}
+                                            onChange={(e) =>
+                                              setFilterRules((prev) =>
+                                                prev.map((r) =>
+                                                  r.id === rule.id
+                                                    ? {
+                                                        ...r,
+                                                        value: e.target.value,
+                                                      }
+                                                    : r,
+                                                ),
+                                              )
+                                            }
+                                            disabled={noValue}
+                                            className="w-full px-2 text-[12px] placeholder-slate-400 outline-none disabled:text-slate-400 disabled:opacity-80"
+                                          />
+                                        </div>
+                                        {/* Trash segment */}
+                                        <div
+                                          className="flex items-stretch border-r border-slate-300"
+                                          style={{
+                                            width: "28px",
+                                            height: "28px",
+                                          }}
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setFilterRules((prev) =>
+                                                prev.filter(
+                                                  (r) => r.id !== rule.id,
+                                                ),
+                                              )
+                                            }
+                                            className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50"
+                                          >
+                                            <svg
+                                              width="16"
+                                              height="16"
+                                              viewBox="0 0 16 16"
+                                              className="flex-none"
+                                              style={{
+                                                shapeRendering:
+                                                  "geometricPrecision",
+                                              }}
+                                            >
+                                              <use
+                                                fill="currentColor"
+                                                href="/icons/icon_definitions.svg#Trash"
+                                              />
                                             </svg>
                                           </button>
-                                          {filterOpMenuOpen === rule.id ? (
-                                            <div className="absolute left-0 top-full z-40 mt-2 w-[200px] max-h-60 overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
-                                              <div className="py-1">
-                                                {ops.map((o) => (
-                                                  <button key={o} type="button" onClick={() => { setFilterRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, op: o } : r))); setFilterOpMenuOpen(null); }} className="flex w-full items-center px-4 py-2 text-left hover:bg-slate-50">{o}</button>
-                                                ))}
-                                              </div>
-                                            </div>
-                                          ) : null}
                                         </div>
-                                      </div>
-                                      {/* Value segment */}
-                                      <div className="flex flex-auto items-stretch overflow-hidden border-r border-slate-300" style={{ height: "28px" }}>
-                                        <input type="text" placeholder="Enter a value" value={rule.value} onChange={(e) => setFilterRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, value: e.target.value } : r)))} disabled={noValue} className="w-full px-2 text-[12px] placeholder-slate-400 outline-none disabled:text-slate-400 disabled:opacity-80" />
-                                      </div>
-                                      {/* Trash segment */}
-                                      <div className="flex items-stretch border-r border-slate-300" style={{ width: "28px", height: "28px" }}>
-                                        <button type="button" onClick={() => setFilterRules((prev) => prev.filter((r) => r.id !== rule.id))} className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50">
-                                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                            <use fill="currentColor" href="/icons/icon_definitions.svg#Trash" />
-                                          </svg>
-                                        </button>
-                                      </div>
-                                      {/* Drag handle segment */}
-                                      <div className="flex items-stretch" style={{ width: "28px", height: "28px" }}>
-                                        <div role="button" tabIndex={0} aria-roledescription="sortable" aria-disabled={false} className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50">
-                                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                            <use fill="currentColor" href="/icons/icon_definitions.svg#DotsSixVertical" />
-                                          </svg>
+                                        {/* Drag handle segment */}
+                                        <div
+                                          className="flex items-stretch"
+                                          style={{
+                                            width: "28px",
+                                            height: "28px",
+                                          }}
+                                        >
+                                          <div
+                                            role="button"
+                                            tabIndex={0}
+                                            aria-roledescription="sortable"
+                                            aria-disabled={false}
+                                            className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50"
+                                          >
+                                            <svg
+                                              width="16"
+                                              height="16"
+                                              viewBox="0 0 16 16"
+                                              className="flex-none"
+                                              style={{
+                                                shapeRendering:
+                                                  "geometricPrecision",
+                                              }}
+                                            >
+                                              <use
+                                                fill="currentColor"
+                                                href="/icons/icon_definitions.svg#DotsSixVertical"
+                                              />
+                                            </svg>
+                                          </div>
                                         </div>
                                       </div>
                                     </div>
                                   </div>
-                                </div>
-                              );
-                            })}
+                                );
+                              })}
                             </div>
                           </div>
                           <div className="flex items-center justify-between px-4 pb-3">
                             <div className="flex items-center gap-6 text-[13px]">
-                              <button type="button" onClick={() => setFilterRules((prev) => [...prev, { id: `f-${Date.now().toString(36)}`, columnId: columns[0]?.id ?? null, op: columns[0]?.type === 'number' ? 'greater than' : 'contains', value: '' }])} className="flex items-center text-blue-600 transition hover:text-blue-700">
-                                <svg width="12" height="12" viewBox="0 0 16 16" className="mr-2" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M8 3v10M3 8h10" strokeLinecap="round" /></svg>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFilterRules((prev) => [
+                                    ...prev,
+                                    {
+                                      id: `f-${Date.now().toString(36)}`,
+                                      columnId: columns[0]?.id ?? null,
+                                      op:
+                                        columns[0]?.type === "number"
+                                          ? "greater than"
+                                          : "contains",
+                                      value: "",
+                                    },
+                                  ])
+                                }
+                                className="flex items-center text-blue-600 transition hover:text-blue-700"
+                              >
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 16 16"
+                                  className="mr-2"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                >
+                                  <path
+                                    d="M8 3v10M3 8h10"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
                                 Add condition
                               </button>
-                              <button type="button" className="flex items-center text-slate-600 transition hover:text-slate-700">
-                                <svg width="12" height="12" viewBox="0 0 16 16" className="mr-2" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M8 3v10M3 8h10" strokeLinecap="round" /></svg>
+                              <button
+                                type="button"
+                                className="flex items-center text-slate-600 transition hover:text-slate-700"
+                              >
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 16 16"
+                                  className="mr-2"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.5"
+                                >
+                                  <path
+                                    d="M8 3v10M3 8h10"
+                                    strokeLinecap="round"
+                                  />
+                                </svg>
                                 Add condition group
                               </button>
-                              <a href="https://support.airtable.com/docs/advanced-filtering-using-conditions" target="_blank" rel="noreferrer" className="ml-2 text-slate-400 hover:text-slate-500">
-                                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                  <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                              <a
+                                href="https://support.airtable.com/docs/advanced-filtering-using-conditions"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="ml-2 text-slate-400 hover:text-slate-500"
+                              >
+                                <svg
+                                  width="16"
+                                  height="16"
+                                  viewBox="0 0 16 16"
+                                  className="flex-none"
+                                  style={{
+                                    shapeRendering: "geometricPrecision",
+                                  }}
+                                >
+                                  <use
+                                    fill="currentColor"
+                                    href="/icons/icon_definitions.svg#Question"
+                                  />
                                 </svg>
                               </a>
                             </div>
@@ -1365,7 +1711,7 @@ export default function BasePage() {
                         }}
                         className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
                           sortOpen || sortEditorOpen || sortBy.length > 0
-                            ? "bg-[#f7e6e6]"
+                            ? "bg-[#FFE0CC]"
                             : ""
                         }`}
                       >
@@ -1380,15 +1726,33 @@ export default function BasePage() {
                         <div className="absolute top-full right-0 z-20 mt-2 w-80 rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                           <div className="flex items-center justify-between px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <span className="text-[13px] font-semibold text-slate-800">Sort by</span>
+                              <span className="text-[13px] font-semibold text-slate-800">
+                                Sort by
+                              </span>
                               <button
                                 type="button"
                                 aria-label="Learn more about sorting"
                                 className="flex items-center text-slate-400 transition hover:text-slate-600"
-                                onClick={() => window.open("https://support.airtable.com/docs/sort-records", "_blank")}
+                                onClick={() =>
+                                  window.open(
+                                    "https://support.airtable.com/docs/sort-records",
+                                    "_blank",
+                                  )
+                                }
                               >
-                                <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                  <use fill="currentColor" href="/icons/icon_definitions.svg#Question" />
+                                <svg
+                                  width="16"
+                                  height="16"
+                                  viewBox="0 0 16 16"
+                                  className="flex-none"
+                                  style={{
+                                    shapeRendering: "geometricPrecision",
+                                  }}
+                                >
+                                  <use
+                                    fill="currentColor"
+                                    href="/icons/icon_definitions.svg#Question"
+                                  />
                                 </svg>
                               </button>
                             </div>
@@ -1396,34 +1760,74 @@ export default function BasePage() {
                           </div>
                           <div className="mx-4 h-px bg-slate-200" />
                           <div className="flex items-center px-4 py-2">
-                            <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-slate-400" style={{ shapeRendering: "geometricPrecision" }}>
-                              <use fill="currentColor" href="/icons/icon_definitions.svg#MagnifyingGlass" />
+                            <svg
+                              width="16"
+                              height="16"
+                              viewBox="0 0 16 16"
+                              className="flex-none text-slate-400"
+                              style={{ shapeRendering: "geometricPrecision" }}
+                            >
+                              <use
+                                fill="currentColor"
+                                href="/icons/icon_definitions.svg#MagnifyingGlass"
+                              />
                             </svg>
                             <input
                               type="text"
                               value={sortChooserSearch}
-                              onChange={(e) => setSortChooserSearch(e.target.value)}
+                              onChange={(e) =>
+                                setSortChooserSearch(e.target.value)
+                              }
                               placeholder="Find a field"
-                              className="ml-3 w-full bg-transparent text-[13px] placeholder-slate-400 outline-none"
+                              className="ml-2 w-full bg-transparent text-[13px] placeholder-slate-400 outline-none"
                             />
                           </div>
                           <div
                             className="overflow-auto overscroll-contain"
-                            style={{ minHeight: 100, maxHeight: "calc(-380px + 100vh)" }}
+                            style={{
+                              minHeight: 100,
+                              maxHeight: "calc(-380px + 100vh)",
+                            }}
                           >
                             <div className="px-3 py-1">
                               {columns
-                                .filter((col) => !sortBy.find((s) => s.columnId === col.id))
-                                .filter((col) => col.name.toLowerCase().includes(sortChooserSearch.trim().toLowerCase()))
+                                .filter(
+                                  (col) =>
+                                    !sortBy.find((s) => s.columnId === col.id),
+                                )
+                                .filter((col) =>
+                                  col.name
+                                    .toLowerCase()
+                                    .includes(
+                                      sortChooserSearch.trim().toLowerCase(),
+                                    ),
+                                )
                                 .map((column) => (
                                   <button
                                     key={column.id}
                                     type="button"
-                                    onClick={() => handleSelectColumnForSort(column.id)}
-                                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-100 focus:bg-slate-100 rounded-md"
+                                    onClick={() =>
+                                      handleSelectColumnForSort(column.id)
+                                    }
+                                    className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] text-slate-700 transition hover:bg-slate-100 focus:bg-slate-100"
                                   >
-                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-slate-600" style={{ shapeRendering: "geometricPrecision" }}>
-                                      <use fill="currentColor" href={column.type === "number" ? "/icons/icon_definitions.svg#HashStraight" : "/icons/icon_definitions.svg#TextAlt"} />
+                                    <svg
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 16 16"
+                                      className="flex-none text-slate-600"
+                                      style={{
+                                        shapeRendering: "geometricPrecision",
+                                      }}
+                                    >
+                                      <use
+                                        fill="currentColor"
+                                        href={
+                                          column.type === "number"
+                                            ? "/icons/icon_definitions.svg#HashStraight"
+                                            : "/icons/icon_definitions.svg#TextAlt"
+                                        }
+                                      />
                                     </svg>
                                     <span>{column.name}</span>
                                   </button>
@@ -1433,7 +1837,10 @@ export default function BasePage() {
                         </div>
                       ) : null}
                       {sortEditorOpen ? (
-                        <div className="absolute top-full right-0 z-20 mt-2 rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl" style={{ minWidth: 320, overflow: "visible" }}>
+                        <div
+                          className="absolute top-full right-0 z-20 mt-2 rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl"
+                          style={{ minWidth: 320, overflow: "visible" }}
+                        >
                           <div className="flex items-center justify-between px-4 py-3">
                             <span className="text-[13px] font-semibold text-slate-800">
                               Sort by
@@ -1441,14 +1848,30 @@ export default function BasePage() {
                             <div />
                           </div>
                           <div className="mx-4 h-px bg-slate-200" />
-                          <div className="px-4 py-2" style={{ minHeight: 70, maxHeight: "calc(-380px + 100vh)", overflow: addSortMenuOpen ? "hidden" : "auto" }}>
+                          <div
+                            className="px-4 py-2"
+                            style={{
+                              minHeight: 70,
+                              maxHeight: sortDirMenuOpen
+                                ? "none"
+                                : "calc(-380px + 100vh)",
+                              overflow: sortDirMenuOpen
+                                ? "visible"
+                                : addSortMenuOpen
+                                  ? "hidden"
+                                  : "auto",
+                            }}
+                          >
                             {sortBy.map((sort, _index) => {
                               const column = columns.find(
                                 (c) => c.id === sort.columnId,
                               );
                               if (!column) return null;
                               return (
-                                <div key={sort.columnId} className="flex items-center gap-2 py-1">
+                                <div
+                                  key={sort.columnId}
+                                  className="flex items-center gap-2 py-1"
+                                >
                                   {/* Field pill */}
                                   <div className="mr-1" style={{ width: 240 }}>
                                     <div className="relative">
@@ -1457,32 +1880,71 @@ export default function BasePage() {
                                         className="flex w-full items-center justify-between rounded border border-slate-200 bg-white px-2 text-[13px] text-slate-700 hover:bg-slate-50"
                                         style={{ height: 28 }}
                                       >
-                                        <span className="truncate text-left">{column.name}</span>
-                                        <svg width="16" height="16" viewBox="0 0 16 16" className="ml-2 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                          <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                                        <span className="truncate text-left">
+                                          {column.name}
+                                        </span>
+                                        <svg
+                                          width="16"
+                                          height="16"
+                                          viewBox="0 0 16 16"
+                                          className="ml-2 flex-none"
+                                          style={{
+                                            shapeRendering:
+                                              "geometricPrecision",
+                                          }}
+                                        >
+                                          <use
+                                            fill="currentColor"
+                                            href="/icons/icon_definitions.svg#ChevronDown"
+                                          />
                                         </svg>
                                       </button>
                                     </div>
                                   </div>
                                   {/* Direction pill */}
-                                  <div className="mr-1" style={{ width: 120, height: 28 }}>
+                                  <div
+                                    className="mr-1"
+                                    style={{ width: 120, height: 28 }}
+                                  >
                                     <div className="relative h-full">
                                       <button
                                         type="button"
-                                        onClick={() => setSortDirMenuOpen((open) => (open === sort.columnId ? null : sort.columnId))}
+                                        onClick={() =>
+                                          setSortDirMenuOpen((open) =>
+                                            open === sort.columnId
+                                              ? null
+                                              : sort.columnId,
+                                          )
+                                        }
                                         className="flex h-full w-full items-center justify-between rounded border border-slate-200 bg-white px-2 text-[13px] text-slate-700 hover:bg-slate-50"
                                       >
                                         <span className="truncate text-left">
                                           {column.type === "number"
-                                            ? (sort.direction === "asc" ? "1 → 9" : "9 → 1")
-                                            : (sort.direction === "asc" ? "A → Z" : "Z → A")}
+                                            ? sort.direction === "asc"
+                                              ? "1 → 9"
+                                              : "9 → 1"
+                                            : sort.direction === "asc"
+                                              ? "A → Z"
+                                              : "Z → A"}
                                         </span>
-                                        <svg width="16" height="16" viewBox="0 0 16 16" className="ml-2 flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                          <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                                        <svg
+                                          width="16"
+                                          height="16"
+                                          viewBox="0 0 16 16"
+                                          className="ml-2 flex-none"
+                                          style={{
+                                            shapeRendering:
+                                              "geometricPrecision",
+                                          }}
+                                        >
+                                          <use
+                                            fill="currentColor"
+                                            href="/icons/icon_definitions.svg#ChevronDown"
+                                          />
                                         </svg>
                                       </button>
                                       {sortDirMenuOpen === sort.columnId ? (
-                                        <div className="absolute left-0 top-full z-20 mt-2 w-[180px] rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                                        <div className="absolute left-0 top-full z-30 w-full rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                                           <div className="py-1">
                                             {(column.type === "number"
                                               ? ([
@@ -1497,7 +1959,13 @@ export default function BasePage() {
                                               <button
                                                 key={opt.v}
                                                 type="button"
-                                                onClick={() => { handleUpdateSortDirection(sort.columnId, opt.v); setSortDirMenuOpen(null); }}
+                                                onClick={() => {
+                                                  handleUpdateSortDirection(
+                                                    sort.columnId,
+                                                    opt.v,
+                                                  );
+                                                  setSortDirMenuOpen(null);
+                                                }}
                                                 className="flex w-full items-center px-3 py-2 text-left hover:bg-slate-50"
                                               >
                                                 {opt.l}
@@ -1511,12 +1979,25 @@ export default function BasePage() {
                                   {/* Remove */}
                                   <button
                                     type="button"
-                                    onClick={() => handleRemoveSort(sort.columnId)}
+                                    onClick={() =>
+                                      handleRemoveSort(sort.columnId)
+                                    }
                                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                                     aria-label="Remove sort"
                                   >
-                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                      <use fill="currentColor" href="/icons/icon_definitions.svg#X" />
+                                    <svg
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 16 16"
+                                      className="flex-none"
+                                      style={{
+                                        shapeRendering: "geometricPrecision",
+                                      }}
+                                    >
+                                      <use
+                                        fill="currentColor"
+                                        href="/icons/icon_definitions.svg#X"
+                                      />
                                     </svg>
                                   </button>
                                   <div
@@ -1526,8 +2007,19 @@ export default function BasePage() {
                                     aria-disabled={false}
                                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                                   >
-                                    <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
-                                      <use fill="currentColor" href="/icons/icon_definitions.svg#DotsSixVertical" />
+                                    <svg
+                                      width="16"
+                                      height="16"
+                                      viewBox="0 0 16 16"
+                                      className="flex-none"
+                                      style={{
+                                        shapeRendering: "geometricPrecision",
+                                      }}
+                                    >
+                                      <use
+                                        fill="currentColor"
+                                        href="/icons/icon_definitions.svg#DotsSixVertical"
+                                      />
                                     </svg>
                                   </div>
                                 </div>
@@ -1541,38 +2033,85 @@ export default function BasePage() {
                                 onClick={() => setAddSortMenuOpen((o) => !o)}
                                 className="flex h-8 w-full items-center gap-2 text-[13px] text-slate-700 hover:text-slate-800"
                               >
-                                <svg width="16" height="16" viewBox="0 0 16 16" className="mr-2 text-slate-500" style={{ shapeRendering: "geometricPrecision" }}>
-                                  <use fill="currentColor" href="/icons/icon_definitions.svg#Plus" />
+                                <svg
+                                  width="16"
+                                  height="16"
+                                  viewBox="0 0 16 16"
+                                  className="mr-2 text-slate-500"
+                                  style={{
+                                    shapeRendering: "geometricPrecision",
+                                  }}
+                                >
+                                  <use
+                                    fill="currentColor"
+                                    href="/icons/icon_definitions.svg#Plus"
+                                  />
                                 </svg>
                                 <span>Add another sort</span>
                               </button>
                               {addSortMenuOpen ? (
                                 <div
-                                  className="absolute left-0 top-full z-30 mt-1 w-[420px] rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl"
-                                  style={{ left: 12, transform: "translateY(-12px)" }}
+                                  className="absolute top-full left-0 z-30 mt-1 w-[420px] rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl"
+                                  style={{
+                                    left: 12,
+                                    transform: "translateY(-12px)",
+                                  }}
                                 >
                                   <div className="px-4 pt-3 pb-2">
                                     <input
                                       type="text"
                                       value={addSortSearch}
-                                      onChange={(e) => setAddSortSearch(e.target.value)}
+                                      onChange={(e) =>
+                                        setAddSortSearch(e.target.value)
+                                      }
                                       placeholder="Find a field"
                                       className="w-full bg-transparent text-[13px] placeholder-slate-400 outline-none"
                                     />
                                   </div>
                                   <div className="py-1">
                                     {columns
-                                      .filter((c) => !sortBy.find((s) => s.columnId === c.id))
-                                      .filter((c) => c.name.toLowerCase().includes(addSortSearch.trim().toLowerCase()))
+                                      .filter(
+                                        (c) =>
+                                          !sortBy.find(
+                                            (s) => s.columnId === c.id,
+                                          ),
+                                      )
+                                      .filter((c) =>
+                                        c.name
+                                          .toLowerCase()
+                                          .includes(
+                                            addSortSearch.trim().toLowerCase(),
+                                          ),
+                                      )
                                       .map((c) => (
                                         <button
                                           key={c.id}
                                           type="button"
-                                          onClick={() => { handleSelectColumnForSort(c.id); setAddSortMenuOpen(false); setAddSortSearch(""); }}
+                                          onClick={() => {
+                                            handleSelectColumnForSort(c.id);
+                                            setAddSortMenuOpen(false);
+                                            setAddSortSearch("");
+                                          }}
                                           className="flex w-full items-center gap-2 px-4 py-1 text-left text-[13px] text-slate-700 transition hover:bg-slate-100"
                                         >
-                                          <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-slate-700" style={{ shapeRendering: "geometricPrecision" }}>
-                                            <use fill="currentColor" href={c.type === "number" ? "/icons/icon_definitions.svg#HashStraight" : "/icons/icon_definitions.svg#TextAlt"} />
+                                          <svg
+                                            width="16"
+                                            height="16"
+                                            viewBox="0 0 16 16"
+                                            className="flex-none text-slate-700"
+                                            style={{
+                                              shapeRendering:
+                                                "geometricPrecision",
+                                            }}
+                                          >
+                                            <use
+                                              fill="currentColor"
+                                              href={
+                                                c.type === "number"
+                                                  ? "/icons/icon_definitions.svg#HashStraight"
+                                                  : "/icons/icon_definitions.svg#TextAlt"
+                                              }
+                                            />
                                           </svg>
                                           <span>{c.name}</span>
                                         </button>
@@ -1582,13 +2121,18 @@ export default function BasePage() {
                               ) : null}
                             </div>
                           )}
-                          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-2" style={{ minHeight: 44 }}>
+                          <div
+                            className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-2"
+                            style={{ minHeight: 44 }}
+                          >
                             <button
                               type="button"
                               className="flex items-center gap-2 px-2 py-1 text-[13px] text-slate-700"
                               onClick={() => setAutoSort((v) => !v)}
                             >
-                              <span className={`pill flex h-2 w-[12.8px] items-center rounded-full p-[2px] transition-colors ${autoSort ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"}`}>
+                              <span
+                                className={`pill flex h-2 w-[12.8px] items-center rounded-full p-[2px] transition-colors ${autoSort ? "justify-end bg-emerald-500" : "justify-start bg-slate-300"}`}
+                              >
                                 <span className="circle h-1 w-1 rounded-full bg-white" />
                               </span>
                               <span>Automatically sort records</span>

@@ -1154,9 +1154,7 @@ export function TableGrid({
         const isMatchRow = isSearching && rowMatches && rowMatches.size > 0;
         const baseClasses =
           "flex w-full min-h-[32px] items-center justify-center px-2 text-xs font-medium transition-colors";
-        const colorClasses = isMatchRow
-          ? "text-slate-500"
-          : "text-slate-400";
+        const colorClasses = isMatchRow ? "text-slate-500" : "text-slate-400";
         return (
           <div className={`${baseClasses} ${colorClasses}`}>
             {row.index + 1}
@@ -1180,7 +1178,7 @@ export function TableGrid({
                 isSelected
                   ? "border-blue-500"
                   : isSorted
-                    ? "border-[#f7e6e6]"
+                    ? "border-slate-200"
                     : "border-slate-200"
               }`}
             />
@@ -1196,7 +1194,7 @@ export function TableGrid({
                   : isFiltered
                     ? "bg-[#f6fef9] text-slate-600 hover:bg-[#eefbf4]"
                     : isSorted
-                      ? "bg-[#f7e6e6] text-slate-700"
+                      ? "bg-[#fdf9f8] text-slate-700"
                       : "bg-white text-slate-600 hover:bg-slate-100"
               }`}
             >
@@ -1843,7 +1841,9 @@ export function TableGrid({
                   {headerGroup.headers.map((header) => {
                     const isSelectedHeader =
                       selectedColumnId === header.column.id;
-                    const isFilteredHeader = highlightedSet.has(header.column.id);
+                    const isFilteredHeader = highlightedSet.has(
+                      header.column.id,
+                    );
                     const isSortedHeader = sortBy?.some(
                       (s) => s.columnId === header.column.id,
                     );
@@ -1866,7 +1866,7 @@ export function TableGrid({
                               : isFilteredHeader
                                 ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#f6fef9]`
                                 : isSortedHeader
-                                  ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-[#f7e6e6] bg-[#f7e6e6]`
+                                  ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#FFECE3]`
                                   : `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-white`
                         }`}
                         style={{
@@ -1939,25 +1939,32 @@ export function TableGrid({
                         const isRowNumberCol =
                           cell.column.id === "__row_number";
                         const cellMatchesInRow =
-                          !!rowMatches && rowMatches.has(cell.column.id) && isSearching;
+                          !!rowMatches &&
+                          rowMatches.has(cell.column.id) &&
+                          isSearching;
                         const isActiveMatchCell =
                           cellMatchesInRow &&
-                          matchCells[activeMatchIndex]?.rowId === row.original.id &&
-                          matchCells[activeMatchIndex]?.columnId === cell.column.id;
-                        const isSelectedCol = selectedColumnId === cell.column.id;
-                        const isFilteredCol = highlightedSet.has(cell.column.id);
+                          matchCells[activeMatchIndex]?.rowId ===
+                            row.original.id &&
+                          matchCells[activeMatchIndex]?.columnId ===
+                            cell.column.id;
+                        const isSelectedCol =
+                          selectedColumnId === cell.column.id;
+                        const isFilteredCol = highlightedSet.has(
+                          cell.column.id,
+                        );
                         const bgClass = isAddCol
                           ? "bg-slate-50"
                           : isRowNumberCol && isRowMatchHighlighted
                             ? "bg-amber-100"
                             : cellMatchesInRow
                               ? (isActiveMatchCell ? "bg-amber-200" : "bg-amber-100")
-                              : isSelectedCol
-                                ? "bg-blue-50"
-                                : isFilteredCol
-                                  ? "bg-emerald-50"
-                                  : isSortedCell
-                                    ? "bg-[#f7e6e6]"
+                              : isSortedCell
+                                ? "bg-[#fff2ea]"
+                                : isSelectedCol
+                                  ? "bg-blue-50"
+                                  : isFilteredCol
+                                    ? "bg-emerald-50"
                                     : "bg-white";
                         if (isAddCol) {
                           return (
@@ -1984,7 +1991,7 @@ export function TableGrid({
                                   : isFilteredCol
                                     ? "border border-slate-200"
                                     : isSortedCell
-                                      ? "border border-[#FFD4CC]"
+                                      ? "border border-slate-200"
                                       : "border border-slate-200"
                             } ${bgClass}`}
                             style={{
@@ -2070,9 +2077,15 @@ export function TableGrid({
             </tbody>
           </table>
           {/* Header right gutter overlay only (no extra border line, no white) */}
-          <div className="pointer-events-none sticky top-0 left-0 right-0 z-20 h-0">
-            <div className="absolute left-0 right-0" style={{ top: 0, height: HEADER_HEIGHT }}>
-              <div className="absolute top-0 right-0 bottom-0 bg-slate-50" style={{ left: totalTableWidth }} />
+          <div className="pointer-events-none sticky top-0 right-0 left-0 z-20 h-0">
+            <div
+              className="absolute right-0 left-0"
+              style={{ top: 0, height: HEADER_HEIGHT }}
+            >
+              <div
+                className="absolute top-0 right-0 bottom-0 bg-slate-50"
+                style={{ left: totalTableWidth }}
+              />
             </div>
           </div>
           <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />
