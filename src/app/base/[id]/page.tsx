@@ -30,10 +30,17 @@ export default function BasePage() {
     },
   );
 
-  const rowCountQuery = api.base.getRowCount.useQuery(
-    { id: baseId ?? "" },
-    { enabled: !!baseId },
-  );
+
+  // Mark this base as opened so Home shows fresh relative time
+  const touchOpened = api.base.touchOpened.useMutation({
+    onSuccess: async () => {
+      await utils.base.getAll.invalidate();
+    },
+  });
+  useEffect(() => {
+    if (!baseId) return;
+    touchOpened.mutate({ id: baseId });
+  }, [baseId]);
 
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   useEffect(() => {
@@ -43,6 +50,10 @@ export default function BasePage() {
   }, [base?.tables]);
 
   const tableId = selectedTableId ?? base?.tables?.[0]?.id;
+  const rowCountQuery = api.table.getRowCount.useQuery(
+    { tableId: tableId ?? "" },
+    { enabled: !!tableId },
+  );
   const { data: columns = [] } = api.column.getByTableId.useQuery(
     { tableId: tableId ?? "" },
     { enabled: !!tableId },
@@ -152,8 +163,8 @@ export default function BasePage() {
         },
       );
       await utils.row.getByTableIdInfinite.invalidate(ctx.queryInput);
-      if (baseId) {
-        await utils.base.getRowCount.invalidate({ id: baseId });
+      if (ctx?.tableId) {
+        await utils.table.getRowCount.invalidate({ tableId: ctx.tableId });
       }
       console.info(
         `Generated ${result.created.toLocaleString()} rows for testing.`,
@@ -351,7 +362,10 @@ export default function BasePage() {
         setSortBy([...sortBy, { columnId, direction: "asc" }]);
         const col = columns.find((c) => c.id === columnId);
         if (col && !sortByNames.find((s) => s.name === col.name)) {
-          setSortByNames([...sortByNames, { name: col.name, direction: "asc" }]);
+          setSortByNames([
+            ...sortByNames,
+            { name: col.name, direction: "asc" },
+          ]);
         }
       }
     },
@@ -398,11 +412,18 @@ export default function BasePage() {
         const id = nameToId.get(s.name);
         return id ? { columnId: id, direction: s.direction } : null;
       })
-      .filter(Boolean) as Array<{ columnId: string; direction: "asc" | "desc" }>;
+      .filter(Boolean) as Array<{
+      columnId: string;
+      direction: "asc" | "desc";
+    }>;
     // Shallow-equality check to avoid loops
     const same =
       mapped.length === sortBy.length &&
-      mapped.every((m, i) => m.columnId === sortBy[i]?.columnId && m.direction === sortBy[i]?.direction);
+      mapped.every(
+        (m, i) =>
+          m.columnId === sortBy[i]?.columnId &&
+          m.direction === sortBy[i]?.direction,
+      );
     if (!same) {
       setSortBy(mapped);
     }
@@ -863,12 +884,8 @@ export default function BasePage() {
                               setAddMenuOpen(false);
                               setNewTableName("");
                               setSelectedTableId(created.id);
-                              await utils.base.getById.invalidate({
-                                id: base.id,
-                              });
-                              await utils.base.getRowCount.invalidate({
-                                id: base.id,
-                              });
+                              await utils.base.getById.invalidate({ id: base.id });
+                              await utils.table.getRowCount.invalidate({ tableId: created.id });
                             } catch (e) {
                               console.error(e);
                             }

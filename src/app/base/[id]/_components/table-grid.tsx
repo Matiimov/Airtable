@@ -536,6 +536,7 @@ export function TableGrid({
         return { ...oldData, pages };
       });
       await utils.row.getByTableIdInfinite.invalidate(queryInput);
+      await utils.table.getRowCount.invalidate({ tableId });
     },
   });
 
@@ -2020,11 +2021,10 @@ export function TableGrid({
               </tr>
             </tbody>
           </table>
-          {/* Full-width sticky header bottom border + right gutter bg (no layout footprint) */}
+          {/* Header right gutter overlay only (no extra border line, no white) */}
           <div className="pointer-events-none sticky top-0 left-0 right-0 z-20 h-0">
             <div className="absolute left-0 right-0" style={{ top: 0, height: HEADER_HEIGHT }}>
-              <div className="absolute inset-x-0 bottom-0 h-px bg-slate-200" />
-              <div className="absolute top-0 right-0 bottom-0 bg-white" style={{ left: totalTableWidth }} />
+              <div className="absolute top-0 right-0 bottom-0 bg-slate-50" style={{ left: totalTableWidth }} />
             </div>
           </div>
           <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />

@@ -13,6 +13,13 @@ export const tableRouter = createTRPCRouter({
       });
     }),
 
+  getRowCount: protectedProcedure
+    .input(z.object({ tableId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const count = await ctx.db.row.count({ where: { tableId: input.tableId } });
+      return { count } as const;
+    }),
+
   create: protectedProcedure
     .input(z.object({ baseId: z.string(), name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {

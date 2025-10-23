@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { RouterOutputs } from "@/trpc/react";
 import { api } from "@/trpc/react";
@@ -142,14 +142,23 @@ export default function Home() {
 
   type BaseListItem = RouterOutputs["base"]["getAll"][number];
 
+  const formatRelativeTime = (openedAt: Date) => {
+    const now = new Date();
+    const diffMs = Math.max(0, now.getTime() - openedAt.getTime());
+    const sec = Math.floor(diffMs / 1000);
+    const min = Math.floor(sec / 60);
+    const hr = Math.floor(min / 60);
+    const day = Math.floor(hr / 24);
+    if (day >= 1) return `${day} day${day > 1 ? "s" : ""} ago`;
+    if (hr >= 1) return `${hr} hour${hr > 1 ? "s" : ""} ago`;
+    if (min >= 1) return `${min} minute${min > 1 ? "s" : ""} ago`;
+    return "just now";
+  };
+
   const renderBaseCard = (base: BaseListItem) => {
     const baseTitle = base.name?.trim() ? base.name : "Untitled Base";
-    const openedLabel = new Date(
-      base.updatedAt ?? base.createdAt,
-    ).toLocaleString(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    });
+    const openedAt = new Date(base.updatedAt ?? base.createdAt);
+    const openedLabel = formatRelativeTime(openedAt);
 
     return (
       <button
@@ -174,20 +183,7 @@ export default function Home() {
   const renderBaseRow = (base: BaseListItem) => {
     const baseTitle = base.name?.trim() ? base.name : "Untitled Base";
     const openedAt = new Date(base.updatedAt ?? base.createdAt);
-    const now = new Date();
-    const diffMs = Math.max(0, now.getTime() - openedAt.getTime());
-    const sec = Math.floor(diffMs / 1000);
-    const min = Math.floor(sec / 60);
-    const hr = Math.floor(min / 60);
-    const day = Math.floor(hr / 24);
-    const openedLabel =
-      day >= 1
-        ? `${day} day${day > 1 ? "s" : ""} ago`
-        : hr >= 1
-        ? `${hr} hour${hr > 1 ? "s" : ""} ago`
-        : min >= 1
-        ? `${min} minute${min > 1 ? "s" : ""} ago`
-        : `just now`;
+    const openedLabel = formatRelativeTime(openedAt);
 
     return (
       <button
@@ -212,6 +208,33 @@ export default function Home() {
     setBaseName("Untitled Base");
     setShowModal(true);
   };
+
+  const grouped = useMemo(() => {
+    const now = new Date();
+    const list = [...(bases ?? [])].map((b) => ({
+      base: b,
+      openedAt: new Date(b.updatedAt ?? b.createdAt),
+    }));
+    list.sort((a, b) => b.openedAt.getTime() - a.openedAt.getTime());
+    const today: BaseListItem[] = [];
+    const past7: BaseListItem[] = [];
+    const past30: BaseListItem[] = [];
+    for (const item of list) {
+      const openedDate = item.openedAt;
+      const sameDay = openedDate.toDateString() === now.toDateString();
+      const diffDays = Math.floor(
+        (now.getTime() - openedDate.getTime()) / 86_400_000,
+      );
+      if (sameDay) {
+        today.push(item.base);
+      } else if (diffDays >= 1 && diffDays <= 7) {
+        past7.push(item.base);
+      } else if (diffDays >= 8 && diffDays <= 30) {
+        past30.push(item.base);
+      }
+    }
+    return { today, past7, past30 };
+  }, [bases]);
 
   return (
     <main className="flex min-h-[calc(100vh-64px)] bg-white">
@@ -337,8 +360,31 @@ export default function Home() {
               ) : !bases || bases.length === 0 ? (
                 <p className="text-sm text-slate-500">No bases yet.</p>
               ) : viewMode === "grid" ? (
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                  {bases.map((base) => renderBaseCard(base))}
+                <div className="space-y-8">
+                  {grouped.today.length > 0 && (
+                    <div>
+                      <div className="mb-3 text-sm font-medium text-slate-500">Today</div>
+                      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {grouped.today.map((base) => renderBaseCard(base))}
+                      </div>
+                    </div>
+                  )}
+                  {grouped.past7.length > 0 && (
+                    <div>
+                      <div className="mb-3 text-sm font-medium text-slate-500">Past 7 days</div>
+                      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {grouped.past7.map((base) => renderBaseCard(base))}
+                      </div>
+                    </div>
+                  )}
+                  {grouped.past30.length > 0 && (
+                    <div>
+                      <div className="mb-3 text-sm font-medium text-slate-500">Past 30 days</div>
+                      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                        {grouped.past30.map((base) => renderBaseCard(base))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div>

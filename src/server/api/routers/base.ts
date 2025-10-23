@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
@@ -97,5 +98,16 @@ export const baseRouter = createTRPCRouter({
         },
       });
       return { count };
+    }),
+
+  // Bump the opened timestamp for a base when the user views it
+  touchOpened: protectedProcedure
+    .input(z.object({ id: z.string().cuid() }))
+    .mutation(async ({ ctx, input }) => {
+      // Use a raw update to set updatedAt = now() without changing other fields
+      await ctx.db.$executeRaw(
+        Prisma.sql`UPDATE "Base" SET "updatedAt" = NOW() WHERE "id" = ${input.id} AND "userId" = ${ctx.session.user.id}`,
+      );
+      return { ok: true } as const;
     }),
 });
