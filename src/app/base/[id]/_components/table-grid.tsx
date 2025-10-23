@@ -1192,7 +1192,7 @@ export function TableGrid({
                 isSelected
                   ? "bg-blue-50 text-blue-700"
                   : isFiltered
-                    ? "bg-[#f6fef9] text-slate-600 hover:bg-[#eefbf4]"
+                    ? "bg-[#f6fcf9] text-slate-600 hover:bg-[#eefbf4]"
                     : isSorted
                       ? "bg-[#fdf9f8] text-slate-700"
                       : "bg-white text-slate-600 hover:bg-slate-100"
@@ -1864,9 +1864,9 @@ export function TableGrid({
                             : isSelectedHeader
                               ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-blue-500 bg-blue-50`
                               : isFilteredHeader
-                                ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#f6fef9]`
+                                ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#f6fcf9]`
                                 : isSortedHeader
-                                  ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#FFECE3]`
+                                  ? `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-[#fdf9f8]`
                                   : `border ${isLastDataHeader ? "border-t border-l" : ""} border-slate-200 bg-white`
                         }`}
                         style={{
@@ -1964,7 +1964,7 @@ export function TableGrid({
                                 : isSelectedCol
                                   ? "bg-blue-50"
                                   : isFilteredCol
-                                    ? "bg-emerald-50"
+                                    ? "bg-[#ebfbec]"
                                     : "bg-white";
                         if (isAddCol) {
                           return (

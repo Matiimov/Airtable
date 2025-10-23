@@ -99,6 +99,10 @@ export default function BasePage() {
   const [filterRules, setFilterRules] = useState<
     Array<{ id: string; columnId: string | null; op: string; value: string }>
   >([]);
+  // Name-based filters so we can remap across tables within the same base
+  const [filterRulesByName, setFilterRulesByName] = useState<
+    Array<{ id: string; name: string; op: string; value: string }>
+  >([]);
   const [filterFieldMenuOpen, setFilterFieldMenuOpen] = useState<string | null>(
     null,
   );
@@ -542,6 +546,49 @@ export default function BasePage() {
       setSortBy(mapped);
     }
   }, [tableId, columns, sortByNames]);
+
+  // Hydrate name-based filters from localStorage per base
+  useEffect(() => {
+    if (!base?.id) return;
+    try {
+      const key = `filtersByName:${base.id}`;
+      const raw = localStorage.getItem(key);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Array<{ name: string; op: string; value: string }>;
+      if (!Array.isArray(parsed)) return;
+      const withIds = parsed.map((r, idx) => ({ id: `f-${idx}-${r.name}-${r.op}`, ...r }));
+      setFilterRulesByName((prev) => {
+        const same =
+          prev.length === withIds.length &&
+          prev.every((p, i) => p.name === withIds[i]?.name && p.op === withIds[i]?.op && p.value === withIds[i]?.value);
+        return same ? prev : withIds;
+      });
+    } catch {}
+  }, [base?.id]);
+
+  // Persist name-based filters per base
+  useEffect(() => {
+    if (!base?.id) return;
+    try {
+      const key = `filtersByName:${base.id}`;
+      const lean = filterRulesByName.map(({ name, op, value }) => ({ name, op, value }));
+      localStorage.setItem(key, JSON.stringify(lean));
+    } catch {}
+  }, [base?.id, filterRulesByName]);
+
+  // Remap name-based filters to current table's column IDs
+  useEffect(() => {
+    if (!columns) return;
+    const nameToId = new Map(columns.map((c) => [c.name, c.id] as const));
+    const mapped = filterRulesByName.map((r) => ({ id: r.id, columnId: nameToId.get(r.name) ?? null, op: r.op, value: r.value }));
+    const same =
+      mapped.length === filterRules.length &&
+      mapped.every((m, i) => {
+        const cur = filterRules[i];
+        return !!cur && cur.id === m.id && cur.columnId === m.columnId && cur.op === m.op && cur.value === m.value;
+      });
+    if (!same) setFilterRules(mapped);
+  }, [columns, filterRulesByName]);
 
   return (
     <main className="flex h-screen overflow-hidden bg-[#f5f7fb] pl-16">
@@ -1187,17 +1234,15 @@ export default function BasePage() {
                 if (action.label === "Filter") {
                   const addDefaultRule = () => {
                     const first = columns[0];
+                    const newId = `f-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+                    const defaultOp = first?.type === "number" ? "greater than" : "contains";
                     setFilterRules((prev) => [
                       ...prev,
-                      {
-                        id: `f-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
-                        columnId: first?.id ?? null,
-                        op:
-                          first?.type === "number"
-                            ? "greater than"
-                            : "contains",
-                        value: "",
-                      },
+                      { id: newId, columnId: first?.id ?? null, op: defaultOp, value: "" },
+                    ]);
+                    setFilterRulesByName((prev) => [
+                      ...prev,
+                      { id: newId, name: first?.name ?? "", op: defaultOp, value: "" },
                     ]);
                   };
                   return (
@@ -1219,7 +1264,7 @@ export default function BasePage() {
                         }}
                         className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 transition ${
                           activeFilterNames.length > 0
-                            ? "border-transparent bg-emerald-50"
+                            ? "border-transparent bg-[#d0f5d1]"
                             : "border-transparent hover:border-slate-200 hover:bg-slate-50"
                         }`}
                       >
@@ -1232,7 +1277,7 @@ export default function BasePage() {
                       </button>
                       {filterOpen ? (
                         <div className="absolute top-full right-0 z-30 mt-2 w-[520px] rounded-md border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
-                          <div className="px-4 pt-1.5 pb-2 text-[13px] text-slate-500">
+                          <div className="px-4 pt-2 pb-2 text-[13px] text-slate-500">
                             In this view, show records
                           </div>
                           <div className="px-4 pt-2 pb-3">
@@ -1312,29 +1357,6 @@ export default function BasePage() {
                                                 />
                                               </svg>
                                             </button>
-                                            <div
-                                              role="button"
-                                              tabIndex={0}
-                                              aria-roledescription="sortable"
-                                              aria-disabled={false}
-                                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
-                                            >
-                                              <svg
-                                                width="16"
-                                                height="16"
-                                                viewBox="0 0 16 16"
-                                                className="flex-none"
-                                                style={{
-                                                  shapeRendering:
-                                                    "geometricPrecision",
-                                                }}
-                                              >
-                                                <use
-                                                  fill="currentColor"
-                                                  href="/icons/icon_definitions.svg#DotsSixVertical"
-                                                />
-                                              </svg>
-                                            </div>
                                             {filterFieldMenuOpen === rule.id ? (
                                               <div className="absolute top-full left-0 z-40 mt-2 max-h-60 w-[280px] overflow-auto overscroll-contain rounded-lg border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                                                 <div className="px-4 py-2">
@@ -1399,6 +1421,13 @@ export default function BasePage() {
                                                                     }
                                                                   : r,
                                                               ),
+                                                          );
+                                                          setFilterRulesByName((prev) =>
+                                                            prev.map((r) =>
+                                                              r.id === rule.id
+                                                                ? { ...r, name: c.name, op: c.type === "number" ? "greater than" : "contains" }
+                                                                : r,
+                                                            ),
                                                           );
                                                           setFilterFieldMenuOpen(
                                                             null,
@@ -1491,6 +1520,11 @@ export default function BasePage() {
                                                               : r,
                                                           ),
                                                         );
+                                                        setFilterRulesByName((prev) =>
+                                                          prev.map((r) =>
+                                                            r.id === rule.id ? { ...r, op: o } : r,
+                                                          ),
+                                                        );
                                                         setFilterOpMenuOpen(
                                                           null,
                                                         );
@@ -1514,18 +1548,19 @@ export default function BasePage() {
                                             type="text"
                                             placeholder="Enter a value"
                                             value={rule.value}
-                                            onChange={(e) =>
+                                            onChange={(e) => {
+                                              const v = e.target.value;
                                               setFilterRules((prev) =>
                                                 prev.map((r) =>
-                                                  r.id === rule.id
-                                                    ? {
-                                                        ...r,
-                                                        value: e.target.value,
-                                                      }
-                                                    : r,
+                                                  r.id === rule.id ? { ...r, value: v } : r,
                                                 ),
-                                              )
-                                            }
+                                              );
+                                              setFilterRulesByName((prev) =>
+                                                prev.map((r) =>
+                                                  r.id === rule.id ? { ...r, value: v } : r,
+                                                ),
+                                              );
+                                            }}
                                             disabled={noValue}
                                             className="w-full px-2 text-[12px] placeholder-slate-400 outline-none disabled:text-slate-400 disabled:opacity-80"
                                           />
@@ -1540,14 +1575,11 @@ export default function BasePage() {
                                         >
                                           <button
                                             type="button"
-                                            onClick={() =>
-                                              setFilterRules((prev) =>
-                                                prev.filter(
-                                                  (r) => r.id !== rule.id,
-                                                ),
-                                              )
-                                            }
-                                            className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50"
+                                            onClick={() => {
+                                              setFilterRules((prev) => prev.filter((r) => r.id !== rule.id));
+                                              setFilterRulesByName((prev) => prev.filter((r) => r.id !== rule.id));
+                                            }}
+                                            className="flex h-full w-full items-center justify-center p-1 text-slate-500 transition hover:bg-slate-50"
                                           >
                                             <svg
                                               width="16"
@@ -1579,7 +1611,7 @@ export default function BasePage() {
                                             tabIndex={0}
                                             aria-roledescription="sortable"
                                             aria-disabled={false}
-                                            className="flex h-full w-full items-center justify-center text-slate-500 transition hover:bg-slate-50"
+                                            className="flex h-full w-full items-center justify-center p-1 text-slate-500 transition hover:bg-slate-50"
                                           >
                                             <svg
                                               width="16"
@@ -2192,7 +2224,7 @@ export default function BasePage() {
                         <span>{label}</span>
                       </button>
                       {hideOpen ? (
-                        <div className="absolute top-full right-0 z-20 mt-2 w-80 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                        <div className="absolute top-full right-0 z-20 mt-2 w-80 rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                           <div className="px-4 pt-2">
                             <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
                               <input
@@ -2273,14 +2305,14 @@ export default function BasePage() {
                             <button
                               type="button"
                               onClick={handleHideAll}
-                              className="flex-1 rounded-lg bg-slate-100 px-3 py-1.5 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
+                              className="flex-1 rounded-sm bg-slate-100 px-2.5 py-1 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
                             >
                               Hide all
                             </button>
                             <button
                               type="button"
                               onClick={handleShowAll}
-                              className="flex-1 rounded-lg bg-slate-100 px-3 py-1.5 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
+                              className="flex-1 rounded-sm bg-slate-100 px-2.5 py-1 text-center text-[13px] text-slate-600 transition hover:bg-slate-200"
                             >
                               Show all
                             </button>
