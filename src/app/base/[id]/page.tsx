@@ -49,10 +49,6 @@ export default function BasePage() {
   }, [base?.tables]);
 
   const tableId = selectedTableId ?? base?.tables?.[0]?.id;
-  const rowCountQuery = api.table.getRowCount.useQuery(
-    { tableId: tableId ?? "" },
-    { enabled: !!tableId },
-  );
   const { data: columns = [] } = api.column.getByTableId.useQuery(
     { tableId: tableId ?? "" },
     { enabled: !!tableId },
@@ -410,6 +406,16 @@ export default function BasePage() {
       .map((id) => byId.get(id))
       .filter((n): n is string => typeof n === "string");
   }, [columns, activeFilterColumnIds]);
+
+  // Filtered/search-aware record count
+  const filteredCountQuery = api.row.count.useQuery(
+    {
+      tableId: tableId ?? "",
+      filters: appliedFilters,
+      query: debouncedSearch || undefined,
+    },
+    { enabled: !!tableId },
+  );
 
   const handleGenerateRows = useCallback(async () => {
     const tId = tableId;
@@ -2538,8 +2544,8 @@ export default function BasePage() {
         </div>
         <footer className="flex h-[34px] shrink-0 items-center border-t border-slate-200 bg-white px-6 text-[12px] text-slate-600">
           <span>
-            {typeof rowCountQuery.data?.count === "number"
-              ? `${rowCountQuery.data.count.toLocaleString()} record${rowCountQuery.data.count === 1 ? "" : "s"}`
+            {typeof filteredCountQuery.data?.count === "number"
+              ? `${filteredCountQuery.data.count.toLocaleString()} record${filteredCountQuery.data.count === 1 ? "" : "s"}`
               : "—"}
           </span>
         </footer>

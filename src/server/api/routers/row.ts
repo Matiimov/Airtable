@@ -465,6 +465,156 @@ export const rowRouter = createTRPCRouter({
       return { items: rows, nextCursor };
     }),
 
+  // Count rows matching optional filters and optional global search
+  count: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        query: z.string().optional(),
+        filters: z
+          .array(
+            z.object({
+              columnId: z.string(),
+              op: z.enum([
+                "eq",
+                "neq",
+                "contains",
+                "not_contains",
+                "gt",
+                "gte",
+                "lt",
+                "lte",
+                "is_empty",
+                "is_not_empty",
+              ]),
+              value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      const neededColumnIds = Array.from(
+        new Set([...(input.filters?.map((f) => f.columnId) ?? [])]),
+      );
+      const typeMap = new Map<string, "text" | "number">();
+      if (neededColumnIds.length > 0) {
+        const cols = await ctx.db.column.findMany({
+          where: { id: { in: neededColumnIds } },
+          select: { id: true, type: true },
+        });
+        for (const c of cols) typeMap.set(c.id, c.type);
+      }
+
+      const colExpr = (colId: string) => {
+        const t = typeMap.get(colId) ?? "text";
+        if (t === "number") {
+          return Prisma.sql`NULLIF(("data"->>${colId}), '')::double precision`;
+        }
+        return Prisma.sql`("data"->>${colId})`;
+      };
+
+      const filtersCondition = (() => {
+        if (!input.filters || input.filters.length === 0) return Prisma.empty;
+        const clauses = input.filters.map((f) => {
+          const cId = f.columnId;
+          const expr = colExpr(cId);
+          switch (f.op) {
+            case "eq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} = ${v}`;
+            }
+            case "neq": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <> ${v}`;
+            }
+            case "contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\'`;
+            }
+            case "not_contains": {
+              const pattern = `%${String(f.value ?? "").replace(/[%_]/g, "\\$&")}%`;
+              return Prisma.sql`NOT (("data"->>${cId}) ILIKE ${pattern} ESCAPE '\\')`;
+            }
+            case "gt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} > ${v}`;
+            }
+            case "gte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} >= ${v}`;
+            }
+            case "lt": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} < ${v}`;
+            }
+            case "lte": {
+              const v = f.value;
+              if (
+                typeof v !== "string" &&
+                typeof v !== "number" &&
+                typeof v !== "boolean"
+              )
+                return Prisma.empty;
+              return Prisma.sql`${expr} <= ${v}`;
+            }
+            case "is_empty":
+              return Prisma.sql`NOT ("data" ? ${cId}) OR ("data"->>${cId}) = ''`;
+            case "is_not_empty":
+              return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
+          }
+        });
+        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+      })();
+
+      const searchCondition = (() => {
+        if (!input.query || input.query.length === 0) return Prisma.empty;
+        const term = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
+        return Prisma.sql`AND ("data"::text) ILIKE ${term} ESCAPE '\\'`;
+      })();
+
+      const rows = await ctx.db.$queryRaw<{ count: bigint }[]>(Prisma.sql`
+        SELECT COUNT(*)::bigint as count
+        FROM "Row"
+        WHERE "tableId" = ${input.tableId}
+          ${searchCondition}
+          ${filtersCondition}
+      `);
+      const countBig = rows[0]?.count ?? 0n;
+      const count = Number(countBig);
+      return { count } as const;
+    }),
+
   createEmptyRow: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .mutation(async ({ ctx, input }) => {
