@@ -700,84 +700,79 @@ export const rowRouter = createTRPCRouter({
       if (table.columns.length === 0) {
         return { created: 0 };
       }
-
-      // Use lightweight generators but keep Prisma createMany so Prisma supplies CUID ids
-      const WORDS = [
-        "lorem","ipsum","dolor","sit","amet","consectetur","adipiscing","elit",
-        "sed","do","eiusmod","tempor","incididunt","ut","labore","et","dolore",
-        "magna","aliqua","ut","enim","ad","minim","veniam","quis","nostrud",
-        "exercitation","ullamco","laboris","nisi","ut","aliquip","ex","ea","commodo",
-        "consequat","duis","aute","irure","dolor","in","reprehenderit","in","voluptate",
-        "velit","esse","cillum","dolore","eu","fugiat","nulla","pariatur","excepteur",
-        "sint","occaecat","cupidatat","non","proident","sunt","in","culpa"
-      ];
-      const fastWords = () =>
-        `${WORDS[(Math.random()*WORDS.length)|0]} ${WORDS[(Math.random()*WORDS.length)|0]} ${WORDS[(Math.random()*WORDS.length)|0]}`;
-
-      const useDbFastPath = process.env.FAST_BULK_INSERT === '1';
-      if (useDbFastPath) {
-        // Build jsonb_build_object column/value pairs once
-        const jsonPairs: Prisma.Sql[] = [];
-        for (const column of table.columns) {
-          const key = Prisma.sql`${column.id}`; // parameterized text key
-          const valueExpr =
-            column.type === "number"
-              ? Prisma.sql`floor(random()*10001)::int`
-              : Prisma.sql`substr(md5(random()::text),1,6) || ' ' || substr(md5(random()::text),1,6) || ' ' || substr(md5(random()::text),1,6)`;
-          jsonPairs.push(key, valueExpr);
+      type GenFn = () => Prisma.InputJsonValue;
+      const generators = new Map<string, GenFn>();
+      for (const column of table.columns) {
+        const name = (column.name || "").toLowerCase().trim();
+        let gen: GenFn;
+        if (column.type === "number") {
+          if (name.includes("phone")) {
+            gen = () => faker.number.int({ min: 4_000_000_000, max: 4_999_999_999 });
+          } else if (/(age|qty|quantity|score|count)/.test(name)) {
+            gen = () => faker.number.int({ min: 0, max: 100 });
+          } else if (/(price|amount|total|salary|cost)/.test(name)) {
+            gen = () => faker.number.int({ min: 10, max: 10_000 });
+          } else {
+            gen = () => faker.number.int({ min: 0, max: 10_000 });
+          }
+        } else {
+          if (/^first\s*name$/.test(name)) {
+            gen = () => faker.person.firstName();
+          } else if (/^last\s*name$/.test(name)) {
+            gen = () => faker.person.lastName();
+          } else if (name.includes("name")) {
+            gen = () => faker.person.fullName();
+          } else if (/(email)/.test(name)) {
+            gen = () => faker.internet.email();
+          } else if (/(phone|mobile|tel)/.test(name)) {
+            gen = () => faker.phone.number();
+          } else if (/(address|street)/.test(name)) {
+            gen = () => faker.location.streetAddress();
+          } else if (/(city)/.test(name)) {
+            gen = () => faker.location.city();
+          } else if (/(state|province|region)/.test(name)) {
+            gen = () => faker.location.state();
+          } else if (/(country)/.test(name)) {
+            gen = () => faker.location.country();
+          } else if (/(zip|postal)/.test(name)) {
+            gen = () => faker.location.zipCode();
+          } else if (/(company|organization|organisation|org)/.test(name)) {
+            gen = () => faker.company.name();
+          } else if (/(title|job)/.test(name)) {
+            gen = () => faker.person.jobTitle();
+          } else if (/(website|url|link)/.test(name)) {
+            gen = () => faker.internet.url();
+          } else if (/(comment|note|description|bio|about)/.test(name)) {
+            gen = () => faker.lorem.sentence();
+          } else if (/(id|uuid)/.test(name)) {
+            gen = () => faker.string.uuid();
+          } else {
+            gen = () => faker.lorem.words({ min: 2, max: 5 });
+          }
         }
-
-        const batchSize = 10_000; // large chunks for minimal round-trips
-        let created = 0;
-
-        await ctx.db.$transaction(async (tx) => {
-          for (let offset = 0; offset < rowCount; offset += batchSize) {
-            const size = Math.min(batchSize, rowCount - offset);
-            const inserted = await tx.$executeRaw(Prisma.sql`
-              INSERT INTO "Row" ("id", "tableId", "data", "createdAt", "updatedAt")
-              SELECT
-                -- Lexicographically-increasing unique ID that sorts after existing CUIDs and across batches
-                'z'
-                || to_char(CLOCK_TIMESTAMP(), 'YYYYMMDDHH24MISSMS')
-                || '-' || lpad((txid_current()%100000)::text, 5, '0')
-                || '-' || lpad((${offset})::text, 7, '0')
-                || '-' || lpad(gs::text, 6, '0') as id,
-                ${table.id},
-                jsonb_build_object(${Prisma.join(jsonPairs)}),
-                NOW(), NOW()
-              FROM generate_series(1, ${size}) as gs;
-            `);
-            if (typeof inserted === 'number') created += inserted;
-          }
-        });
-
-        return { created };
-      } else {
-        // Fallback: Prisma createMany with lightweight generators
-        const batchSize = 2000; // larger batches to reduce round-trips
-        let created = 0;
-
-        await ctx.db.$transaction(async (tx) => {
-          for (let offset = 0; offset < rowCount; offset += batchSize) {
-            const size = Math.min(batchSize, rowCount - offset);
-            const batch = Array.from({ length: size }).map(() => {
-              const data: Record<string, Prisma.InputJsonValue> = {};
-              for (const column of table.columns) {
-                if (column.type === "number") {
-                  data[column.id] = Math.floor(Math.random() * 10_001);
-                } else {
-                  data[column.id] = fastWords();
-                }
-              }
-              return { tableId: table.id, data };
-            });
-            const result = await tx.row.createMany({ data: batch });
-            created += result.count;
-          }
-        });
-
-        return { created };
+        generators.set(column.id, gen);
       }
+
+      const batchSize = 2000; // larger batches to reduce round-trips
+      let created = 0;
+
+      await ctx.db.$transaction(async (tx) => {
+        for (let offset = 0; offset < rowCount; offset += batchSize) {
+          const size = Math.min(batchSize, rowCount - offset);
+          const batch = Array.from({ length: size }).map(() => {
+            const data: Record<string, Prisma.InputJsonValue> = {};
+            for (const column of table.columns) {
+              const gen = generators.get(column.id)!;
+              data[column.id] = gen();
+            }
+            return { tableId: table.id, data };
+          });
+          const result = await tx.row.createMany({ data: batch });
+          created += result.count;
+        }
+      });
+
+      return { created };
     }),
 
   updateCell: protectedProcedure
