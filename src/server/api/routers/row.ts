@@ -85,7 +85,7 @@ export const rowRouter = createTRPCRouter({
 
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const toClause = (f: typeof input.filters[number]) => {
+        const toClause = (f: (typeof input.filters)[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -222,7 +222,8 @@ export const rowRouter = createTRPCRouter({
 
         const duration = performance.now() - startTime;
         // Sample 5% of production requests for real-world metrics
-        const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+        const shouldLog =
+          process.env.NODE_ENV !== "production" || Math.random() < 0.05;
         if (shouldLog) {
           const payloadSize = JSON.stringify(rows).length;
           console.log(
@@ -263,7 +264,8 @@ export const rowRouter = createTRPCRouter({
 
       const duration = performance.now() - startTime;
       // Sample 5% of production requests for real-world metrics
-      const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+      const shouldLog =
+        process.env.NODE_ENV !== "production" || Math.random() < 0.05;
       if (shouldLog) {
         const payloadSize = JSON.stringify(rows).length;
         console.log(
@@ -320,7 +322,7 @@ export const rowRouter = createTRPCRouter({
       const limit = input.limit ?? 50; // Aggressive reduction for better performance
       const searchTerm = `%${input.query.replace(/[%_]/g, "\\$&")}%`;
 
-      // Fixed keyset pagination cursor  
+      // Fixed keyset pagination cursor
       const cursorCondition = input.cursor
         ? Prisma.sql`AND "id" > ${input.cursor}`
         : Prisma.empty;
@@ -349,7 +351,7 @@ export const rowRouter = createTRPCRouter({
       };
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const toClause = (f: typeof input.filters[number]) => {
+        const toClause = (f: (typeof input.filters)[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -484,7 +486,8 @@ export const rowRouter = createTRPCRouter({
 
       const duration = performance.now() - startTime;
       // Sample 5% of production requests for real-world metrics
-      const shouldLog = process.env.NODE_ENV !== 'production' || Math.random() < 0.05;
+      const shouldLog =
+        process.env.NODE_ENV !== "production" || Math.random() < 0.05;
       if (shouldLog) {
         const payloadSize = JSON.stringify(rows).length;
         console.log(
@@ -547,7 +550,7 @@ export const rowRouter = createTRPCRouter({
 
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const toClause = (f: typeof input.filters[number]) => {
+        const toClause = (f: (typeof input.filters)[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -700,6 +703,8 @@ export const rowRouter = createTRPCRouter({
       if (table.columns.length === 0) {
         return { created: 0 };
       }
+
+      // Build Faker-based generators for realistic data
       type GenFn = () => Prisma.InputJsonValue;
       const generators = new Map<string, GenFn>();
       for (const column of table.columns) {
@@ -707,7 +712,8 @@ export const rowRouter = createTRPCRouter({
         let gen: GenFn;
         if (column.type === "number") {
           if (name.includes("phone")) {
-            gen = () => faker.number.int({ min: 4_000_000_000, max: 4_999_999_999 });
+            gen = () =>
+              faker.number.int({ min: 4_000_000_000, max: 4_999_999_999 });
           } else if (/(age|qty|quantity|score|count)/.test(name)) {
             gen = () => faker.number.int({ min: 0, max: 100 });
           } else if (/(price|amount|total|salary|cost)/.test(name)) {
@@ -753,24 +759,30 @@ export const rowRouter = createTRPCRouter({
         generators.set(column.id, gen);
       }
 
-      const batchSize = 2000; // larger batches to reduce round-trips
+      const batchSize = 5000;
       let created = 0;
 
-      await ctx.db.$transaction(async (tx) => {
-        for (let offset = 0; offset < rowCount; offset += batchSize) {
-          const size = Math.min(batchSize, rowCount - offset);
-          const batch = Array.from({ length: size }).map(() => {
-            const data: Record<string, Prisma.InputJsonValue> = {};
-            for (const column of table.columns) {
-              const gen = generators.get(column.id)!;
+      for (let offset = 0; offset < rowCount; offset += batchSize) {
+        const size = Math.min(batchSize, rowCount - offset);
+        const batch: Array<{
+          tableId: string;
+          data: Record<string, Prisma.InputJsonValue>;
+        }> = [];
+
+        for (let i = 0; i < size; i++) {
+          const data: Record<string, Prisma.InputJsonValue> = {};
+          for (const column of table.columns) {
+            const gen = generators.get(column.id);
+            if (gen) {
               data[column.id] = gen();
             }
-            return { tableId: table.id, data };
-          });
-          const result = await tx.row.createMany({ data: batch });
-          created += result.count;
+          }
+          batch.push({ tableId: table.id, data });
         }
-      });
+
+        const result = await ctx.db.row.createMany({ data: batch });
+        created += result.count;
+      }
 
       return { created };
     }),

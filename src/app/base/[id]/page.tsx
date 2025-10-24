@@ -131,76 +131,36 @@ export default function BasePage() {
   // Sort editor: direction dropdown per-row
   const [sortDirMenuOpen, setSortDirMenuOpen] = useState<string | null>(null);
   const [autoSort, setAutoSort] = useState(false);
+  const [viewSidebarTop, setViewSidebarTop] = useState(0);
+  const [viewSidebarLeft, setViewSidebarLeft] = useState(0);
+  const viewBarRef = useRef<HTMLDivElement | null>(null);
+  const [viewSidebarPinned, setViewSidebarPinned] = useState(false);
+  const [viewSidebarButtonHover, setViewSidebarButtonHover] = useState(false);
+  const [viewSidebarPanelHover, setViewSidebarPanelHover] = useState(false);
+  const viewSidebarHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const viewSidebarVisible =
+    viewSidebarPinned || viewSidebarButtonHover || viewSidebarPanelHover;
+  const viewSidebarRef = useRef<HTMLDivElement | null>(null);
+  const [createViewMenuOpen, setCreateViewMenuOpen] = useState(false);
+  const [createViewMenuPos, setCreateViewMenuPos] = useState({ top: 0, left: 0 });
+  const createViewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const createViewMenuRef = useRef<HTMLDivElement | null>(null);
+  const [createGridDialogOpen, setCreateGridDialogOpen] = useState(false);
+  const [viewEditMode, setViewEditMode] = useState<"collaborative" | "personal" | "locked">("collaborative");
+  const createGridDialogRef = useRef<HTMLDivElement | null>(null);
+  const [createGridDialogPos, setCreateGridDialogPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const createTable = api.table.create.useMutation();
   const generateBulk = api.row.generateBulk.useMutation({
-    onMutate: async (variables) => {
-      const tableId = variables.tableId;
-      const queryInput = {
-        tableId,
-        limit: 500 as const,
-        ...(sortBy.length > 0 ? { sortBy } : {}),
-      };
-
-      const prev = utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
-      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
-        if (!oldData) return oldData;
-        const placeholderCount = 50;
-        const now = Date.now();
-        const placeholders = Array.from({
-          length: placeholderCount,
-        }).map((_, idx) => ({
-          id: `optimistic-bulk-${now}-${idx}`,
-          tableId,
-          data: {},
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        }));
-        const isDescendingSort =
-          sortBy.length > 0 && sortBy[0]?.direction === "desc";
-        const pages = oldData.pages.map((p, idx) => {
-          if (isDescendingSort && idx === 0) {
-            return { ...p, items: [...placeholders, ...p.items] };
-          }
-          if (!isDescendingSort && idx === oldData.pages.length - 1) {
-            return { ...p, items: [...p.items, ...placeholders] };
-          }
-          return p;
-        });
-        return { ...oldData, pages };
-      });
-
-      return { prev, tableId, queryInput } as const;
-    },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.prev) {
-        utils.row.getByTableIdInfinite.setInfiniteData(
-          ctx.queryInput,
-          ctx.prev,
-        );
-      }
-    },
-    onSuccess: async (result, _variables, ctx) => {
-      // Remove placeholders and refresh
-      utils.row.getByTableIdInfinite.setInfiniteData(
-        ctx.queryInput,
-        (oldData) => {
-          if (!oldData) return oldData;
-          const pages = oldData.pages.map((p) => ({
-            ...p,
-            items: p.items.filter(
-              (it) => !String(it.id).startsWith("optimistic-bulk-"),
-            ),
-          }));
-          return { ...oldData, pages };
-        },
-      );
-      await utils.row.getByTableIdInfinite.invalidate();
-      if (ctx?.tableId) {
-        await utils.table.getRowCount.invalidate({ tableId: ctx.tableId });
-      }
+    onSuccess: async (result, variables) => {
+      // Invalidate queries to refresh data
+      await utils.row.getByTableIdInfinite.invalidate({ tableId: variables.tableId });
+      await utils.table.getRowCount.invalidate({ tableId: variables.tableId });
       console.info(
         `Generated ${result.created.toLocaleString()} rows for testing.`,
       );
+    },
+    onError: (error) => {
+      console.error("Bulk generation failed:", error);
     },
   });
 
@@ -227,6 +187,15 @@ export default function BasePage() {
     return () => {
       if (savedTimerRef.current) {
         clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (viewSidebarHoverTimerRef.current) {
+        clearTimeout(viewSidebarHoverTimerRef.current);
+        viewSidebarHoverTimerRef.current = null;
       }
     };
   }, []);
@@ -286,6 +255,26 @@ export default function BasePage() {
           setFilterOpMenuOpen(null);
         }
       }
+      // Create view menu
+      if (createViewMenuOpen) {
+        const button = createViewButtonRef.current;
+        const menu = createViewMenuRef.current;
+        if (
+          button &&
+          menu &&
+          !button.contains(target) &&
+          !menu.contains(target)
+        ) {
+          setCreateViewMenuOpen(false);
+        }
+      }
+      // Create grid dialog
+      if (createGridDialogOpen) {
+        const dialog = createGridDialogRef.current;
+        if (dialog && !dialog.contains(target)) {
+          setCreateGridDialogOpen(false);
+        }
+      }
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => document.removeEventListener("pointerdown", handlePointerDown);
@@ -296,32 +285,78 @@ export default function BasePage() {
     sortOpen,
     sortEditorOpen,
     filterOpen,
+    createViewMenuOpen,
+    createGridDialogOpen,
   ]);
 
   const viewQuery = api.view.getOrCreateDefaultByTableId.useQuery(
     { tableId: tableId ?? "" },
     { enabled: !!tableId },
   );
+  const viewsListQuery = api.view.listByTableId.useQuery(
+    { tableId: tableId ?? "" },
+    { enabled: !!tableId },
+  );
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
   const setHiddenColumnsMutation = api.view.setHiddenColumns.useMutation();
+  const updateConfigMutation = api.view.updateConfig.useMutation();
+  const createViewMutation = api.view.create.useMutation({
+    onSuccess: (data) => {
+      void viewsListQuery.refetch();
+      setActiveViewId(data.id);
+    },
+  });
+  const [newViewName, setNewViewName] = useState(
+    `Grid ${(viewsListQuery.data?.length ?? 0) + 1}`,
+  );
 
   useEffect(() => {
-    const arr =
-      (viewQuery.data?.config as unknown as { hiddenColumnIds?: string[] })
-        ?.hiddenColumnIds ?? [];
-    setHiddenColumnIds(arr);
-  }, [viewQuery.data?.id, viewQuery.data?.config]);
+    if (viewQuery.data?.id && !activeViewId) {
+      setActiveViewId(viewQuery.data.id);
+    }
+  }, [viewQuery.data?.id, activeViewId]);
+
+  const activeView = viewsListQuery.data?.find((v) => v.id === activeViewId);
+
+  const [isRestoringView, setIsRestoringView] = useState(false);
+
+  useEffect(() => {
+    if (!activeView) return;
+    setIsRestoringView(true);
+    const config = activeView.config as unknown as {
+      hiddenColumnIds?: string[];
+      filters?: Array<{ columnId: string; operator: string; value: string }>;
+      sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
+    };
+    setHiddenColumnIds(config.hiddenColumnIds ?? []);
+    setSortBy(config.sortBy ?? []);
+    
+    // Restore filter rules from config
+    if (config.filters && config.filters.length > 0) {
+      const restoredRules = config.filters.map((f, idx) => ({
+        id: `filter-${Date.now()}-${idx}`,
+        columnId: f.columnId,
+        op: f.operator,
+        value: f.value,
+        join: idx > 0 ? ("and" as const) : undefined,
+      }));
+      setFilterRules(restoredRules);
+    } else {
+      setFilterRules([]);
+    }
+    setTimeout(() => setIsRestoringView(false), 100);
+  }, [activeView?.id, activeView?.config]);
 
   const persistHiddenColumns = useCallback(
     (next: string[]) => {
-      const viewId = viewQuery.data?.id;
-      if (!viewId) {
+      if (!activeViewId) {
         setHiddenColumnIds(next);
         return;
       }
       const previous = hiddenColumnIds;
       setHiddenColumnIds(next);
       setHiddenColumnsMutation.mutate(
-        { viewId, hiddenColumnIds: next },
+        { viewId: activeViewId, hiddenColumnIds: next },
         {
           onError: () => {
             setHiddenColumnIds(previous);
@@ -329,7 +364,7 @@ export default function BasePage() {
         },
       );
     },
-    [hiddenColumnIds, setHiddenColumnsMutation, viewQuery.data?.id],
+    [hiddenColumnIds, setHiddenColumnsMutation, activeViewId],
   );
 
   const handleToggleHidden = useCallback(
@@ -463,6 +498,61 @@ export default function BasePage() {
   const activeFilterColumnIds = useMemo(() => {
     return Array.from(new Set(appliedFilters.map((f) => f.columnId)));
   }, [appliedFilters]);
+
+  // Memoize stored config to prevent triggering effect on object reference changes
+  const storedConfig = useMemo(() => {
+    if (!activeView) return null;
+    return activeView.config as unknown as {
+      hiddenColumnIds?: string[];
+      filters?: Array<{ columnId: string; operator: string; value: string }>;
+      sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
+    };
+  }, [activeView?.id, activeView?.config]);
+
+  // Memoize stringified stored values to use as stable dependencies
+  const storedConfigStr = useMemo(() => {
+    if (!storedConfig) return '{}';
+    return JSON.stringify({
+      hidden: storedConfig.hiddenColumnIds ?? [],
+      filters: storedConfig.filters ?? [],
+      sort: storedConfig.sortBy ?? [],
+    });
+  }, [storedConfig]);
+
+  // Auto-persist view config when filters, sorts, or hidden columns change
+  useEffect(() => {
+    if (!activeViewId || isRestoringView || !columns || !storedConfig) return;
+    
+    const currentFilters = appliedFilters.length > 0 
+      ? appliedFilters.map(f => ({
+          columnId: f.columnId,
+          operator: f.op,
+          value: String(f.value ?? ''),
+        }))
+      : undefined;
+    
+    const currentConfigStr = JSON.stringify({
+      hidden: hiddenColumnIds,
+      filters: currentFilters ?? [],
+      sort: sortBy,
+    });
+    
+    // Only save if config actually changed
+    if (storedConfigStr === currentConfigStr) return;
+    
+    const timer = setTimeout(() => {
+      updateConfigMutation.mutate({
+        viewId: activeViewId,
+        config: {
+          hiddenColumnIds,
+          filters: currentFilters,
+          sortBy: sortBy.length > 0 ? sortBy : undefined,
+        },
+      });
+    }, 1000);
+    
+    return () => clearTimeout(timer);
+  }, [activeViewId, hiddenColumnIds, appliedFilters, sortBy, isRestoringView, columns, storedConfigStr, storedConfig, updateConfigMutation]);
   const activeFilterNames = useMemo(() => {
     if (!columns || columns.length === 0) return [] as string[];
     const byId = new Map(columns.map((c) => [c.id, c.name] as const));
@@ -1191,10 +1281,46 @@ export default function BasePage() {
         </div>
 
         {/* Second controls bar (layer 2) */}
-        <div className="border-b border-slate-200 bg-white">
+        <div ref={viewBarRef} className="relative border-b border-slate-200 bg-white">
           <div className="flex h-12 items-center justify-between pr-6 pl-5 text-[13px] text-slate-600">
             <div className="flex items-center gap-4">
-              <button className="flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100">
+              <button
+                type="button"
+                onMouseEnter={() => {
+                  if (viewSidebarHoverTimerRef.current) {
+                    clearTimeout(viewSidebarHoverTimerRef.current);
+                    viewSidebarHoverTimerRef.current = null;
+                  }
+                  if (!viewSidebarVisible) {
+                    const rect = viewBarRef.current?.getBoundingClientRect();
+                    if (rect) {
+                      setViewSidebarTop(rect.bottom + window.scrollY);
+                      setViewSidebarLeft(rect.left + window.scrollX);
+                    }
+                  }
+                  setViewSidebarButtonHover(true);
+                }}
+                onMouseLeave={() => {
+                  if (viewSidebarHoverTimerRef.current) {
+                    clearTimeout(viewSidebarHoverTimerRef.current);
+                  }
+                  viewSidebarHoverTimerRef.current = setTimeout(() => {
+                    setViewSidebarButtonHover(false);
+                    viewSidebarHoverTimerRef.current = null;
+                  }, 150);
+                }}
+                onClick={() => {
+                  if (!viewSidebarPinned) {
+                    const rect = viewBarRef.current?.getBoundingClientRect();
+                    if (rect) {
+                      setViewSidebarTop(rect.bottom + window.scrollY);
+                      setViewSidebarLeft(rect.left + window.scrollX);
+                    }
+                  }
+                  setViewSidebarPinned((p) => !p);
+                }}
+                className="flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100"
+              >
                 <svg
                   width="16"
                   height="16"
@@ -1452,23 +1578,33 @@ export default function BasePage() {
                                               setFilterFieldMenuOpen(null);
                                               setFilterOpMenuOpen(null);
                                               setFilterJoinMenuOpen((open) =>
-                                                open === rule.id ? null : rule.id,
+                                                open === rule.id
+                                                  ? null
+                                                  : rule.id,
                                               );
                                             }}
-                                            className="relative flex h-[28px] w-full items-center rounded-sm border border-slate-300 bg-white pl-2 pr-4 text-[12px] text-slate-700 transition hover:bg-slate-50 overflow-hidden"
+                                            className="relative flex h-[28px] w-full items-center overflow-hidden rounded-sm border border-slate-300 bg-white pr-4 pl-2 text-[12px] text-slate-700 transition hover:bg-slate-50"
                                             style={{ height: "28px" }}
                                           >
-                                            <span className="text-left truncate">
-                                              {(rule.join ?? "and").toLowerCase()}
+                                            <span className="truncate text-left">
+                                              {(
+                                                rule.join ?? "and"
+                                              ).toLowerCase()}
                                             </span>
                                             <svg
                                               width="12"
                                               height="12"
                                               viewBox="0 0 16 16"
-                                              className="absolute right-1 top-1/2 -translate-y-1/2 flex-none shrink-0"
-                                              style={{ shapeRendering: "geometricPrecision" }}
+                                              className="absolute top-1/2 right-1 flex-none shrink-0 -translate-y-1/2"
+                                              style={{
+                                                shapeRendering:
+                                                  "geometricPrecision",
+                                              }}
                                             >
-                                              <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                                              <use
+                                                fill="currentColor"
+                                                href="/icons/icon_definitions.svg#ChevronDown"
+                                              />
                                             </svg>
                                           </button>
                                           {filterJoinMenuOpen === rule.id ? (
@@ -2742,8 +2878,96 @@ export default function BasePage() {
               </div>
             </div>
           </div>
+          <div
+            ref={viewSidebarRef}
+            className="fixed z-40 w-[280px] border-r border-slate-200 bg-white shadow-xl transition-transform duration-200 ease-out"
+            style={{ 
+              top: viewSidebarTop, 
+              left: viewSidebarLeft, 
+              bottom: 0,
+              transform: viewSidebarVisible ? 'translateX(0)' : 'translateX(calc(-100% - 96px))',
+              opacity: viewSidebarVisible ? 1 : 0,
+              pointerEvents: viewSidebarVisible ? 'auto' : 'none'
+            }}
+            onMouseEnter={() => {
+              if (viewSidebarHoverTimerRef.current) {
+                clearTimeout(viewSidebarHoverTimerRef.current);
+                viewSidebarHoverTimerRef.current = null;
+              }
+              setViewSidebarButtonHover(false);
+              setViewSidebarPanelHover(true);
+            }}
+            onMouseLeave={() => {
+              if (viewSidebarHoverTimerRef.current) {
+                clearTimeout(viewSidebarHoverTimerRef.current);
+              }
+              viewSidebarHoverTimerRef.current = setTimeout(() => {
+                setViewSidebarPanelHover(false);
+                viewSidebarHoverTimerRef.current = null;
+              }, 150);
+            }}
+          >
+              <nav className="relative h-full overflow-hidden">
+                <div className="flex h-full flex-col">
+                  <div className="flex flex-col gap-2 px-3 pt-3 pb-2">
+                    <button 
+                      ref={createViewButtonRef}
+                      type="button" 
+                      onClick={() => {
+                        const rect = createViewButtonRef.current?.getBoundingClientRect();
+                        if (rect) {
+                          setCreateViewMenuPos({
+                            top: rect.bottom + 4,
+                            left: rect.right + 8
+                          });
+                        }
+                        setCreateViewMenuOpen((o) => !o);
+                      }}
+                      className="flex w-full items-center rounded-md px-3 py-2 text-[13px] text-slate-800 hover:bg-slate-50"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                        <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#Plus" />
+                      </svg>
+                      <span className="ml-3 truncate">Create new...</span>
+                    </button>
+                    <div className="px-3">
+                      <div className="relative">
+                        <input type="text" placeholder="Find a view" className="w-full bg-transparent py-1.5 pl-6 pr-2 text-[13px] text-slate-500 placeholder-slate-400 outline-none" />
+                        <svg width="14" height="14" viewBox="0 0 16 16" className="absolute left-0 top-1/2 -translate-y-1/2 text-slate-400" style={{ shapeRendering: "geometricPrecision" }}>
+                          <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#MagnifyingGlass" />
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex-auto overflow-y-auto">
+                    <ul role="listbox" className="py-1">
+                      {viewsListQuery.data?.map((view) => (
+                        <li key={view.id} className="px-2 py-1">
+                          <button
+                            type="button"
+                            onClick={() => setActiveViewId(view.id)}
+                            className={`flex items-center rounded-md px-3 py-2 w-full text-left ${
+                              activeViewId === view.id ? "bg-slate-100" : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: "geometricPrecision" }}>
+                              <use fill="rgb(22, 110, 225)" href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFeature" />
+                            </svg>
+                            <span className={`ml-2 truncate text-[13px] ${
+                              activeViewId === view.id ? "font-semibold text-slate-900" : "text-slate-700"
+                            }`}>
+                              {view.name}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </nav>
+            </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-hidden bg-white pt-0">
+        <div className="min-h-0 flex-1 overflow-hidden bg-white pt-0 transition-[padding] duration-200 ease-out" style={{ paddingLeft: viewSidebarVisible ? 280 : 0 }}>
           {isLoading ? (
             <p className="text-sm text-slate-500">Loading base data…</p>
           ) : isError || !base ? (
@@ -2757,6 +2981,7 @@ export default function BasePage() {
             </p>
           ) : (
             <TableGrid
+              key={activeViewId ?? 'default'}
               tableId={tableId!}
               onSavingStateChange={handleSavingStateChange}
               searchTerm={debouncedSearch}
@@ -2770,7 +2995,7 @@ export default function BasePage() {
             />
           )}
         </div>
-        <footer className="flex h-[34px] shrink-0 items-center border-t border-slate-200 bg-white px-6 text-[12px] text-slate-600">
+        <footer className="flex h-[34px] shrink-0 items-center border-t border-slate-200 bg-white px-6 text-[12px] text-slate-600 transition-[padding] duration-200 ease-out" style={{ paddingLeft: viewSidebarVisible ? 296 : undefined }}>
           <span>
             {typeof filteredCountQuery.data?.count === "number"
               ? `${filteredCountQuery.data.count.toLocaleString()} record${filteredCountQuery.data.count === 1 ? "" : "s"}`
@@ -2778,6 +3003,268 @@ export default function BasePage() {
           </span>
         </footer>
       </div>
+
+      {createViewMenuOpen ? (
+        <div
+          ref={createViewMenuRef}
+          role="dialog"
+          tabIndex={-1}
+          className="rounded-lg border border-slate-200 shadow-xl bg-white"
+          style={{
+            position: 'fixed',
+            top: createViewMenuPos.top,
+            left: createViewMenuPos.left,
+            width: 240,
+            zIndex: 50,
+            maxHeight: 456,
+            maxWidth: 706,
+            overflowY: 'auto'
+          }}
+        >
+          <ul role="menu" tabIndex={-1} aria-label="Create new..." className="p-2">
+            <li 
+              role="menuitem" 
+              tabIndex={-1} 
+              onClick={() => {
+                const barsRect = viewBarRef.current?.getBoundingClientRect();
+                const sidebarRect = viewSidebarRef.current?.getBoundingClientRect();
+                if (sidebarRect) {
+                  const top = Math.round((barsRect?.bottom ?? 0) + 8);
+                  const left = Math.round(sidebarRect.right + 4);
+                  setCreateGridDialogPos({ top, left });
+                }
+                setNewViewName(`Grid ${(viewsListQuery.data?.length ?? 0) + 1}`);
+                setCreateViewMenuOpen(false);
+                setCreateGridDialogOpen(true);
+              }}
+              className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(22, 110, 225)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#GridFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">Grid</span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(213, 68, 1)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#CalendarFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">Calendar</span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(124, 55, 239)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#GalleryFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">Gallery</span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(4, 138, 14)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#KanbanFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">Kanban</span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(220, 4, 59)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#TimelineFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">
+                Timeline
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs ml-2 bg-blue-100 text-blue-700">
+                  <svg width="12" height="12" viewBox="0 0 16 16" className="flex-none mr-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#AirtablePlusFill" />
+                  </svg>
+                  Team
+                </span>
+              </span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(13, 82, 172)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#ListFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">List</span>
+            </li>
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(13, 127, 120)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#Gantt" />
+              </svg>
+              <span className="truncate flex-auto select-none">
+                Gantt
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs ml-2 bg-blue-100 text-blue-700">
+                  <svg width="12" height="12" viewBox="0 0 16 16" className="flex-none mr-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#AirtablePlusFill" />
+                  </svg>
+                  Team
+                </span>
+              </span>
+            </li>
+            <li role="presentation" className="mx-2 my-2 bg-slate-200" style={{ height: 1 }} />
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="rgb(221, 4, 168)" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#Form" />
+              </svg>
+              <span className="truncate flex-auto select-none">Form</span>
+            </li>
+            <li role="presentation" className="mx-2 my-2 bg-slate-200" style={{ height: 1 }} />
+            <li role="menuitem" tabIndex={-1} className="rounded py-2 px-2 text-[13px] items-center cursor-pointer w-full flex hover:bg-slate-100">
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mr-2" style={{ shapeRendering: "geometricPrecision" }}>
+                <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#SwimlanesFeature" />
+              </svg>
+              <span className="truncate flex-auto select-none">
+                Section
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs ml-2 bg-blue-100 text-blue-700">
+                  <svg width="12" height="12" viewBox="0 0 16 16" className="flex-none mr-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#AirtablePlusFill" />
+                  </svg>
+                  Team
+                </span>
+              </span>
+            </li>
+          </ul>
+        </div>
+      ) : null}
+
+      {createGridDialogOpen ? (
+        <div
+          ref={createGridDialogRef}
+          role="dialog"
+          tabIndex={-1}
+          className="rounded-lg border border-slate-200 shadow-xl bg-white"
+          style={{
+            position: 'fixed',
+            width: 400,
+            zIndex: 50,
+            top: createGridDialogPos.top,
+            left: createGridDialogPos.left
+          }}
+        >
+          <div className="p-4">
+            <div className="flex flex-col flex-auto w-full pt-2">
+              <input
+                aria-label="Update view name"
+                type="text"
+                className="text-lg font-semibold text-slate-900 flex-auto bg-white shadow-sm rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+                maxLength={256}
+                value={newViewName}
+                onChange={(e) => setNewViewName(e.target.value)}
+              />
+              <div className="text-[13px] my-2 pl-1" style={{ minHeight: 18 }} />
+            </div>
+            <div className="flex-auto font-semibold text-base pb-2">Who can edit</div>
+            <div className="pb-2">
+              <ul role="radiogroup" tabIndex={0} className="flex items-center">
+                <li
+                  className="flex mr-4 cursor-pointer"
+                  role="radio"
+                  aria-checked={viewEditMode === "collaborative"}
+                  onClick={() => setViewEditMode("collaborative")}
+                >
+                  <div
+                    aria-checked={viewEditMode === "collaborative"}
+                    className="flex-none inline-flex items-center justify-center rounded-full bg-white border-2 border-slate-300"
+                    style={{ width: 16, height: 16 }}
+                  >
+                    {viewEditMode === "collaborative" ? (
+                      <div className="rounded-full bg-blue-600" style={{ width: 8, height: 8 }} />
+                    ) : (
+                      <div className="rounded-full" style={{ width: 8, height: 8 }} />
+                    )}
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mx-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#UsersThree" />
+                  </svg>
+                  <span className="mr-1 text-[13px]">Collaborative</span>
+                </li>
+                <li
+                  className="flex mr-4 cursor-pointer"
+                  role="radio"
+                  aria-checked={viewEditMode === "personal"}
+                  onClick={() => setViewEditMode("personal")}
+                >
+                  <div
+                    aria-checked={viewEditMode === "personal"}
+                    className="flex-none inline-flex items-center justify-center rounded-full bg-white border-2 border-slate-300"
+                    style={{ width: 16, height: 16 }}
+                  >
+                    {viewEditMode === "personal" ? (
+                      <div className="rounded-full bg-blue-600" style={{ width: 8, height: 8 }} />
+                    ) : (
+                      <div className="rounded-full" style={{ width: 8, height: 8 }} />
+                    )}
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mx-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#User" />
+                  </svg>
+                  <span className="mr-1 text-[13px]">Personal</span>
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-blue-600 mr-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#UpsellStar" />
+                  </svg>
+                </li>
+                <li
+                  className="flex mr-4 cursor-pointer"
+                  role="radio"
+                  aria-checked={viewEditMode === "locked"}
+                  onClick={() => setViewEditMode("locked")}
+                >
+                  <div
+                    aria-checked={viewEditMode === "locked"}
+                    className="flex-none inline-flex items-center justify-center rounded-full bg-white border-2 border-slate-300"
+                    style={{ width: 16, height: 16 }}
+                  >
+                    {viewEditMode === "locked" ? (
+                      <div className="rounded-full bg-blue-600" style={{ width: 8, height: 8 }} />
+                    ) : (
+                      <div className="rounded-full" style={{ width: 8, height: 8 }} />
+                    )}
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none mx-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#Lock" />
+                  </svg>
+                  <span className="mr-1 text-[13px]">Locked</span>
+                  <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none text-blue-600 mr-1" style={{ shapeRendering: "geometricPrecision" }}>
+                    <use fill="currentColor" href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#UpsellStar" />
+                  </svg>
+                </li>
+              </ul>
+              <div className="text-slate-500 text-[13px] mt-2">All collaborators can edit the configuration</div>
+            </div>
+            <div className="flex items-center justify-end pt-4">
+              <button
+                type="button"
+                onClick={() => setCreateGridDialogOpen(false)}
+                className="cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-[13px] text-slate-700 hover:bg-slate-100 mr-2"
+              >
+                <span className="truncate select-none">Cancel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (tableId) {
+                    const name = (newViewName ?? "").trim() || `Grid ${(viewsListQuery.data?.length ?? 0) + 1}`;
+                    createViewMutation.mutate({
+                      tableId,
+                      name,
+                      config: {
+                        hiddenColumnIds,
+                        filters: appliedFilters.length > 0 
+                          ? appliedFilters.map(f => ({
+                              columnId: f.columnId,
+                              operator: f.op,
+                              value: String(f.value ?? ''),
+                            }))
+                          : undefined,
+                        sortBy: sortBy.length > 0 ? sortBy : undefined,
+                      },
+                    });
+                  }
+                  setCreateGridDialogOpen(false);
+                }}
+                className="cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-[13px] font-semibold text-white bg-blue-600 shadow-sm hover:bg-blue-700"
+              >
+                <span className="truncate select-none">Create new view</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }

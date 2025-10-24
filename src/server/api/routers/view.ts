@@ -5,9 +5,40 @@ import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
 const ViewConfigSchema = z.object({
   hiddenColumnIds: z.array(z.string()).default([]),
+  filters: z.array(z.object({
+    columnId: z.string(),
+    operator: z.string(),
+    value: z.string(),
+  })).optional(),
+  sortBy: z.array(z.object({
+    columnId: z.string(),
+    direction: z.enum(["asc", "desc"]),
+  })).optional(),
 });
 
 export const viewRouter = createTRPCRouter({
+  listByTableId: protectedProcedure
+    .input(z.object({ tableId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const table = await ctx.db.table.findFirst({
+        where: { id: input.tableId, base: { userId: ctx.session.user.id } },
+        select: { id: true },
+      });
+      if (!table) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
+      }
+
+      const views = await ctx.db.view.findMany({
+        where: { tableId: input.tableId },
+        orderBy: { createdAt: "asc" },
+      });
+
+      return views.map((view) => {
+        const parsed = ViewConfigSchema.safeParse(view.config ?? {});
+        return { ...view, config: parsed.success ? parsed.data : { hiddenColumnIds: [] } };
+      });
+    }),
+
   getOrCreateDefaultByTableId: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -59,5 +90,55 @@ export const viewRouter = createTRPCRouter({
         data: { config: { hiddenColumnIds: input.hiddenColumnIds } },
       });
       return updated;
+    }),
+
+  updateConfig: protectedProcedure
+    .input(
+      z.object({
+        viewId: z.string(),
+        config: ViewConfigSchema,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const view = await ctx.db.view.findFirst({
+        where: { id: input.viewId, table: { base: { userId: ctx.session.user.id } } },
+        select: { id: true },
+      });
+      if (!view) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "View not found" });
+      }
+
+      const updated = await ctx.db.view.update({
+        where: { id: input.viewId },
+        data: { config: input.config },
+      });
+      return updated;
+    }),
+
+  create: protectedProcedure
+    .input(
+      z.object({
+        tableId: z.string(),
+        name: z.string(),
+        config: ViewConfigSchema.optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const table = await ctx.db.table.findFirst({
+        where: { id: input.tableId, base: { userId: ctx.session.user.id } },
+        select: { id: true },
+      });
+      if (!table) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
+      }
+
+      const created = await ctx.db.view.create({
+        data: {
+          name: input.name,
+          tableId: input.tableId,
+          config: input.config ?? { hiddenColumnIds: [] },
+        },
+      });
+      return created;
     }),
 });
