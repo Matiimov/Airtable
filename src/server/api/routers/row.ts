@@ -49,6 +49,7 @@ export const rowRouter = createTRPCRouter({
                 "is_not_empty",
               ]),
               value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+              join: z.enum(["and", "or"]).optional(),
             }),
           )
           .optional(),
@@ -84,7 +85,7 @@ export const rowRouter = createTRPCRouter({
 
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const clauses = input.filters.map((f) => {
+        const toClause = (f: typeof input.filters[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -95,7 +96,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} = ${v}`;
             }
             case "neq": {
@@ -105,7 +106,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <> ${v}`;
             }
             case "contains": {
@@ -123,7 +124,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} > ${v}`;
             }
             case "gte": {
@@ -133,7 +134,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} >= ${v}`;
             }
             case "lt": {
@@ -143,7 +144,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} < ${v}`;
             }
             case "lte": {
@@ -153,7 +154,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <= ${v}`;
             }
             case "is_empty":
@@ -161,8 +162,23 @@ export const rowRouter = createTRPCRouter({
             case "is_not_empty":
               return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
           }
-        });
-        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+        };
+        const parts = input.filters
+          .map((f) => ({ join: f.join, clause: toClause(f) }))
+          .filter(
+            (p): p is { join: "and" | "or" | undefined; clause: Prisma.Sql } =>
+              Boolean(p.clause),
+          );
+        if (parts.length === 0) return Prisma.empty;
+        let combined = parts[0]!.clause;
+        for (let i = 1; i < parts.length; i++) {
+          const join = parts[i]!.join ?? "and";
+          const clause = parts[i]!.clause;
+          combined = Prisma.sql`(${combined}) ${
+            join === "or" ? Prisma.sql`OR` : Prisma.sql`AND`
+          } (${clause})`;
+        }
+        return Prisma.sql`AND ${combined}`;
       })();
 
       // Unified keyset pagination for both sorted and unsorted queries
@@ -293,6 +309,7 @@ export const rowRouter = createTRPCRouter({
                 "is_not_empty",
               ]),
               value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+              join: z.enum(["and", "or"]).optional(),
             }),
           )
           .optional(),
@@ -332,7 +349,7 @@ export const rowRouter = createTRPCRouter({
       };
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const clauses = input.filters.map((f) => {
+        const toClause = (f: typeof input.filters[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -343,7 +360,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} = ${v}`;
             }
             case "neq": {
@@ -353,7 +370,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <> ${v}`;
             }
             case "contains": {
@@ -371,7 +388,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} > ${v}`;
             }
             case "gte": {
@@ -381,7 +398,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} >= ${v}`;
             }
             case "lt": {
@@ -391,7 +408,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} < ${v}`;
             }
             case "lte": {
@@ -401,7 +418,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <= ${v}`;
             }
             case "is_empty":
@@ -409,8 +426,21 @@ export const rowRouter = createTRPCRouter({
             case "is_not_empty":
               return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
           }
-        });
-        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+        };
+        const parts = input.filters
+          .map((f) => ({ join: f.join, clause: toClause(f) }))
+          .filter(
+            (p): p is { join: "and" | "or" | undefined; clause: Prisma.Sql } =>
+              Boolean(p.clause),
+          );
+        if (parts.length === 0) return Prisma.empty;
+        let combined = parts[0]!.clause;
+        for (let i = 1; i < parts.length; i++) {
+          const join = parts[i]!.join ?? "and";
+          const clause = parts[i]!.clause;
+          combined = Prisma.sql`(${combined}) ${join === "or" ? Prisma.sql`OR` : Prisma.sql`AND`} (${clause})`;
+        }
+        return Prisma.sql`AND ${combined}`;
       })();
 
       // Build ORDER BY clause based on sorting
@@ -488,6 +518,7 @@ export const rowRouter = createTRPCRouter({
                 "is_not_empty",
               ]),
               value: z.union([z.string(), z.number(), z.boolean()]).optional(),
+              join: z.enum(["and", "or"]).optional(),
             }),
           )
           .optional(),
@@ -516,7 +547,7 @@ export const rowRouter = createTRPCRouter({
 
       const filtersCondition = (() => {
         if (!input.filters || input.filters.length === 0) return Prisma.empty;
-        const clauses = input.filters.map((f) => {
+        const toClause = (f: typeof input.filters[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
           switch (f.op) {
@@ -527,7 +558,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} = ${v}`;
             }
             case "neq": {
@@ -537,7 +568,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <> ${v}`;
             }
             case "contains": {
@@ -555,7 +586,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} > ${v}`;
             }
             case "gte": {
@@ -565,7 +596,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} >= ${v}`;
             }
             case "lt": {
@@ -575,7 +606,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} < ${v}`;
             }
             case "lte": {
@@ -585,7 +616,7 @@ export const rowRouter = createTRPCRouter({
                 typeof v !== "number" &&
                 typeof v !== "boolean"
               )
-                return Prisma.empty;
+                return null;
               return Prisma.sql`${expr} <= ${v}`;
             }
             case "is_empty":
@@ -593,8 +624,23 @@ export const rowRouter = createTRPCRouter({
             case "is_not_empty":
               return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
           }
-        });
-        return Prisma.sql`AND ${Prisma.join(clauses, ' AND ')}`;
+        };
+        const parts = input.filters
+          .map((f) => ({ join: f.join, clause: toClause(f) }))
+          .filter(
+            (p): p is { join: "and" | "or" | undefined; clause: Prisma.Sql } =>
+              Boolean(p.clause),
+          );
+        if (parts.length === 0) return Prisma.empty;
+        let combined = parts[0]!.clause;
+        for (let i = 1; i < parts.length; i++) {
+          const join = parts[i]!.join ?? "and";
+          const clause = parts[i]!.clause;
+          combined = Prisma.sql`(${combined}) ${
+            join === "or" ? Prisma.sql`OR` : Prisma.sql`AND`
+          } (${clause})`;
+        }
+        return Prisma.sql`AND ${combined}`;
       })();
 
       const searchCondition = (() => {

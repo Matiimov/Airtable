@@ -53,6 +53,7 @@ type TableGridProps = {
       | "is_empty"
       | "is_not_empty";
     value?: string | number | boolean;
+    join?: "and" | "or";
   }>;
 };
 

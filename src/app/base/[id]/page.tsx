@@ -93,16 +93,31 @@ export default function BasePage() {
   const [hideSearch, setHideSearch] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterRules, setFilterRules] = useState<
-    Array<{ id: string; columnId: string | null; op: string; value: string }>
+    Array<{
+      id: string;
+      columnId: string | null;
+      op: string;
+      value: string;
+      join?: "and" | "or"; // join with the previous rule (undefined for first)
+    }>
   >([]);
   // Name-based filters so we can remap across tables within the same base
   const [filterRulesByName, setFilterRulesByName] = useState<
-    Array<{ id: string; name: string; op: string; value: string }>
+    Array<{
+      id: string;
+      name: string;
+      op: string;
+      value: string;
+      join?: "and" | "or";
+    }>
   >([]);
   const [filterFieldMenuOpen, setFilterFieldMenuOpen] = useState<string | null>(
     null,
   );
   const [filterOpMenuOpen, setFilterOpMenuOpen] = useState<string | null>(null);
+  const [filterJoinMenuOpen, setFilterJoinMenuOpen] = useState<string | null>(
+    null,
+  );
   const [filterFieldSearch, setFilterFieldSearch] = useState("");
   const [hiddenColumnIds, setHiddenColumnIds] = useState<string[]>([]);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -336,6 +351,25 @@ export default function BasePage() {
     persistHiddenColumns([]);
   }, [persistHiddenColumns]);
 
+  const handleRemoveFilterRule = useCallback((id: string) => {
+    setFilterRules((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      if (next.length > 0) {
+        const { join: _omit, ...rest } = next[0]!;
+        next[0] = rest;
+      }
+      return next;
+    });
+    setFilterRulesByName((prev) => {
+      const next = prev.filter((r) => r.id !== id);
+      if (next.length > 0) {
+        const { join: _omit, ...rest } = next[0]!;
+        next[0] = rest as (typeof next)[number];
+      }
+      return next;
+    });
+  }, []);
+
   // Step 2: Normalize applied filters to pass to TableGrid/TRPC
   type NormalizedFilter = {
     columnId: string;
@@ -351,45 +385,75 @@ export default function BasePage() {
       | "is_empty"
       | "is_not_empty";
     value?: string | number | boolean;
+    join?: "and" | "or";
   };
   const appliedFilters: NormalizedFilter[] = useMemo(() => {
     if (!columns || columns.length === 0) return [];
     const byId = new Map(columns.map((c) => [c.id, c] as const));
     const out: NormalizedFilter[] = [];
-    for (const r of filterRules ?? []) {
+    for (let i = 0; i < (filterRules?.length ?? 0); i++) {
+      const r = filterRules[i]!;
       if (!r.columnId) continue;
       const col = byId.get(r.columnId);
       if (!col) continue;
+      const join = i === 0 ? undefined : (r.join ?? "and");
       if (col.type === "number") {
         if (r.op === "is empty" || r.op === "is not empty") {
           out.push({
             columnId: r.columnId,
             op: r.op === "is empty" ? "is_empty" : "is_not_empty",
+            ...(join ? { join } : {}),
           });
           continue;
         }
         const num = parseFloat(String(r.value ?? "").trim());
         if (!Number.isFinite(num)) continue; // skip invalid numeric input
         if (r.op === "greater than")
-          out.push({ columnId: r.columnId, op: "gt", value: num });
+          out.push({
+            columnId: r.columnId,
+            op: "gt",
+            value: num,
+            ...(join ? { join } : {}),
+          });
         else if (r.op === "smaller than")
-          out.push({ columnId: r.columnId, op: "lt", value: num });
+          out.push({
+            columnId: r.columnId,
+            op: "lt",
+            value: num,
+            ...(join ? { join } : {}),
+          });
       } else {
         // text
         if (r.op === "is empty" || r.op === "is not empty") {
           out.push({
             columnId: r.columnId,
             op: r.op === "is empty" ? "is_empty" : "is_not_empty",
+            ...(join ? { join } : {}),
           });
           continue;
         }
         const val = String(r.value ?? "").trim();
         if (r.op === "contains" && val.length > 0)
-          out.push({ columnId: r.columnId, op: "contains", value: val });
+          out.push({
+            columnId: r.columnId,
+            op: "contains",
+            value: val,
+            ...(join ? { join } : {}),
+          });
         else if (r.op === "not contains" && val.length > 0)
-          out.push({ columnId: r.columnId, op: "not_contains", value: val });
+          out.push({
+            columnId: r.columnId,
+            op: "not_contains",
+            value: val,
+            ...(join ? { join } : {}),
+          });
         else if (r.op === "equal to" && val.length > 0)
-          out.push({ columnId: r.columnId, op: "eq", value: val });
+          out.push({
+            columnId: r.columnId,
+            op: "eq",
+            value: val,
+            ...(join ? { join } : {}),
+          });
       }
     }
     return out;
@@ -560,13 +624,25 @@ export default function BasePage() {
       const key = `filtersByName:${base.id}`;
       const raw = localStorage.getItem(key);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as Array<{ name: string; op: string; value: string }>;
+      const parsed = JSON.parse(raw) as Array<{
+        name: string;
+        op: string;
+        value: string;
+      }>;
       if (!Array.isArray(parsed)) return;
-      const withIds = parsed.map((r, idx) => ({ id: `f-${idx}-${r.name}-${r.op}`, ...r }));
+      const withIds = parsed.map((r, idx) => ({
+        id: `f-${idx}-${r.name}-${r.op}`,
+        ...r,
+      }));
       setFilterRulesByName((prev) => {
         const same =
           prev.length === withIds.length &&
-          prev.every((p, i) => p.name === withIds[i]?.name && p.op === withIds[i]?.op && p.value === withIds[i]?.value);
+          prev.every(
+            (p, i) =>
+              p.name === withIds[i]?.name &&
+              p.op === withIds[i]?.op &&
+              p.value === withIds[i]?.value,
+          );
         return same ? prev : withIds;
       });
     } catch {}
@@ -577,7 +653,12 @@ export default function BasePage() {
     if (!base?.id) return;
     try {
       const key = `filtersByName:${base.id}`;
-      const lean = filterRulesByName.map(({ name, op, value }) => ({ name, op, value }));
+      const lean = filterRulesByName.map(({ name, op, value, join }) => ({
+        name,
+        op,
+        value,
+        join,
+      }));
       localStorage.setItem(key, JSON.stringify(lean));
     } catch {}
   }, [base?.id, filterRulesByName]);
@@ -586,12 +667,25 @@ export default function BasePage() {
   useEffect(() => {
     if (!columns) return;
     const nameToId = new Map(columns.map((c) => [c.name, c.id] as const));
-    const mapped = filterRulesByName.map((r) => ({ id: r.id, columnId: nameToId.get(r.name) ?? null, op: r.op, value: r.value }));
+    const mapped = filterRulesByName.map((r) => ({
+      id: r.id,
+      columnId: nameToId.get(r.name) ?? null,
+      op: r.op,
+      value: r.value,
+      join: r.join,
+    }));
     const same =
       mapped.length === filterRules.length &&
       mapped.every((m, i) => {
         const cur = filterRules[i];
-        return !!cur && cur.id === m.id && cur.columnId === m.columnId && cur.op === m.op && cur.value === m.value;
+        return (
+          !!cur &&
+          cur.id === m.id &&
+          cur.columnId === m.columnId &&
+          cur.op === m.op &&
+          cur.value === m.value &&
+          cur.join === m.join
+        );
       });
     if (!same) setFilterRules(mapped);
   }, [columns, filterRulesByName]);
@@ -606,14 +700,14 @@ export default function BasePage() {
             dangerouslySetInnerHTML={{ __html: HOME_HTML }}
           />
         </div>
-        <div className="space-y-4 pb-2">
+        <div className="space-y-3 pb-2">
           <button
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
             title="Help"
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-5 w-5 fill-current"
+              className="h-4 w-4 fill-current"
               aria-hidden="true"
             >
               <use
@@ -623,10 +717,10 @@ export default function BasePage() {
             </svg>
           </button>
           <button
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-slate-500 transition hover:border-slate-200 hover:bg-slate-50"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100"
             title="Notifications"
           >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+            <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden>
               <use
                 href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell"
                 xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Bell"
@@ -637,12 +731,12 @@ export default function BasePage() {
             <button
               type="button"
               onClick={() => setAccountMenuOpen((open) => !open)}
-              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-sm font-semibold text-white shadow-sm transition hover:brightness-105"
+              className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-slate-900 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
             >
               <span>{userInitial}</span>
             </button>
             {accountMenuOpen ? (
-              <div className="absolute right-0 mt-3 w-56 rounded-xl border border-slate-200 bg-white py-3 text-sm shadow-lg">
+              <div className="absolute bottom-full left-full z-50 mb-3 ml-3 w-56 rounded-xl border border-slate-200 bg-white py-3 text-sm shadow-lg">
                 <div className="px-4 pb-3">
                   <p className="text-base font-semibold text-slate-900">
                     {base?.user?.name ?? "Account"}
@@ -677,9 +771,9 @@ export default function BasePage() {
       </aside>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <header className="h-[57px] border-b border-slate-200 bg-white px-8">
+        <header className="h-[57px] border-b border-slate-200 bg-white pr-8 pl-2">
           <div className="grid h-full grid-cols-[1fr_auto_1fr] items-center gap-8">
-            <div className="flex items-center gap-3">
+            <div className="ml-1 flex items-center gap-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-purple-600 text-xs font-semibold text-white">
                 {baseInitials}
               </div>
@@ -747,7 +841,7 @@ export default function BasePage() {
               ) : null}
               <button
                 type="button"
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 text-slate-600 transition hover:border-slate-300 hover:bg-slate-50"
+                className="flex items-center justify-center p-0 text-slate-600 transition hover:text-slate-700"
                 title="Base history"
               >
                 <svg
@@ -764,7 +858,13 @@ export default function BasePage() {
                   />
                 </svg>
               </button>
-              <span>Trial: 10 days left</span>
+              <button
+                type="button"
+                className="inline-flex h-7 items-center rounded-xl bg-slate-100 px-2.5 text-[13px] font-medium text-slate-700 transition hover:bg-slate-200"
+                title="Trial information"
+              >
+                Trial: 10 days left
+              </button>
               <button className="inline-flex h-7 items-center gap-2 rounded-md border border-slate-200 px-3 text-[13px] font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50">
                 <svg
                   width="16"
@@ -1092,9 +1192,9 @@ export default function BasePage() {
 
         {/* Second controls bar (layer 2) */}
         <div className="border-b border-slate-200 bg-white">
-          <div className="flex h-12 items-center justify-between px-6 text-[13px] text-slate-600">
-            <div className="flex items-center gap-2">
-              <button className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
+          <div className="flex h-12 items-center justify-between pr-6 pl-5 text-[13px] text-slate-600">
+            <div className="flex items-center gap-4">
+              <button className="flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100">
                 <svg
                   width="16"
                   height="16"
@@ -1109,7 +1209,7 @@ export default function BasePage() {
                   />
                 </svg>
               </button>
-              <button className="flex items-center gap-1 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50">
+              <button className="flex items-center gap-1 rounded-lg px-1 py-0.5 transition hover:bg-slate-100">
                 <svg
                   width="16"
                   height="16"
@@ -1219,6 +1319,23 @@ export default function BasePage() {
                   ),
                 },
                 {
+                  label: "",
+                  icon: (
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      className="flex-none"
+                      style={{ shapeRendering: "geometricPrecision" }}
+                    >
+                      <use
+                        fill="currentColor"
+                        href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#RowHeightSmall"
+                      />
+                    </svg>
+                  ),
+                },
+                {
                   label: "Share and sync",
                   icon: (
                     <svg
@@ -1236,24 +1353,35 @@ export default function BasePage() {
                     </svg>
                   ),
                 },
-              ].map((action) => {
+              ].map((action, idx) => {
                 if (action.label === "Filter") {
                   const addDefaultRule = () => {
                     const first = columns[0];
                     const newId = `f-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-                    const defaultOp = first?.type === "number" ? "greater than" : "contains";
+                    const defaultOp =
+                      first?.type === "number" ? "greater than" : "contains";
                     setFilterRules((prev) => [
                       ...prev,
-                      { id: newId, columnId: first?.id ?? null, op: defaultOp, value: "" },
+                      {
+                        id: newId,
+                        columnId: first?.id ?? null,
+                        op: defaultOp,
+                        value: "",
+                      },
                     ]);
                     setFilterRulesByName((prev) => [
                       ...prev,
-                      { id: newId, name: first?.name ?? "", op: defaultOp, value: "" },
+                      {
+                        id: newId,
+                        name: first?.name ?? "",
+                        op: defaultOp,
+                        value: "",
+                      },
                     ]);
                   };
                   return (
                     <div
-                      key={action.label}
+                      key={`${action.label || "icon"}-${idx}`}
                       className="relative"
                       ref={filterContainerRef}
                     >
@@ -1268,10 +1396,10 @@ export default function BasePage() {
                           if (!filterOpen && filterRules.length === 0)
                             addDefaultRule();
                         }}
-                        className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 transition ${
+                        className={`flex items-center gap-2 rounded-sm px-1 py-0.5 transition ${
                           activeFilterNames.length > 0
-                            ? "border-transparent bg-[#d0f5d1]"
-                            : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                            ? "bg-[#d0f5d1]"
+                            : "hover:bg-slate-100"
                         }`}
                       >
                         {action.icon}
@@ -1282,13 +1410,13 @@ export default function BasePage() {
                         </span>
                       </button>
                       {filterOpen ? (
-                        <div className="absolute top-full right-0 z-30 mt-2 w-[520px] rounded-md border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                        <div className="absolute top-full right-0 z-30 mt-2 w-[600px] rounded-md border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                           <div className="px-4 pt-2 pb-2 text-[13px] text-slate-500">
                             In this view, show records
                           </div>
                           <div className="px-4 pt-2 pb-3">
                             <div className="space-y-2">
-                              {filterRules.map((rule) => {
+                              {filterRules.map((rule, idx) => {
                                 const col =
                                   columns.find((c) => c.id === rule.columnId) ??
                                   null;
@@ -1311,10 +1439,81 @@ export default function BasePage() {
                                     className="flex items-center"
                                   >
                                     <div
-                                      className="flex items-center px-2 text-[12px] text-slate-700"
-                                      style={{ width: "4rem", height: "28px" }}
+                                      className="mr-2 flex items-center px-2 text-[12px] text-slate-700"
+                                      style={{ width: "52px", height: "28px" }}
                                     >
-                                      Where
+                                      {idx === 0 ? (
+                                        "Where"
+                                      ) : (
+                                        <div className="relative -mx-2 w-[calc(100%+16px)]">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setFilterFieldMenuOpen(null);
+                                              setFilterOpMenuOpen(null);
+                                              setFilterJoinMenuOpen((open) =>
+                                                open === rule.id ? null : rule.id,
+                                              );
+                                            }}
+                                            className="relative flex h-[28px] w-full items-center rounded-sm border border-slate-300 bg-white pl-2 pr-4 text-[12px] text-slate-700 transition hover:bg-slate-50 overflow-hidden"
+                                            style={{ height: "28px" }}
+                                          >
+                                            <span className="text-left truncate">
+                                              {(rule.join ?? "and").toLowerCase()}
+                                            </span>
+                                            <svg
+                                              width="12"
+                                              height="12"
+                                              viewBox="0 0 16 16"
+                                              className="absolute right-1 top-1/2 -translate-y-1/2 flex-none shrink-0"
+                                              style={{ shapeRendering: "geometricPrecision" }}
+                                            >
+                                              <use fill="currentColor" href="/icons/icon_definitions.svg#ChevronDown" />
+                                            </svg>
+                                          </button>
+                                          {filterJoinMenuOpen === rule.id ? (
+                                            <div className="absolute top-full left-0 z-40 mt-1 w-full rounded-sm border border-slate-200 bg-white py-1 text-sm text-slate-700 shadow-2xl">
+                                              {["and", "or"].map((joinOpt) => (
+                                                <button
+                                                  key={joinOpt}
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setFilterRules((prev) =>
+                                                      prev.map((r) =>
+                                                        r.id === rule.id
+                                                          ? {
+                                                              ...r,
+                                                              join: joinOpt as
+                                                                | "and"
+                                                                | "or",
+                                                            }
+                                                          : r,
+                                                      ),
+                                                    );
+                                                    setFilterRulesByName(
+                                                      (prev) =>
+                                                        prev.map((r) =>
+                                                          r.id === rule.id
+                                                            ? {
+                                                                ...r,
+                                                                join: joinOpt as
+                                                                  | "and"
+                                                                  | "or",
+                                                              }
+                                                            : r,
+                                                        ),
+                                                    );
+                                                    setFilterJoinMenuOpen(null);
+                                                  }}
+                                                  className="flex w-full items-center px-3 py-1.5 text-left hover:bg-slate-50"
+                                                >
+                                                  {joinOpt}
+                                                </button>
+                                              ))}
+                                            </div>
+                                          ) : null}
+                                        </div>
+                                      )}
                                     </div>
                                     <div
                                       className="flex flex-auto items-center pr-0"
@@ -1428,12 +1627,21 @@ export default function BasePage() {
                                                                   : r,
                                                               ),
                                                           );
-                                                          setFilterRulesByName((prev) =>
-                                                            prev.map((r) =>
-                                                              r.id === rule.id
-                                                                ? { ...r, name: c.name, op: c.type === "number" ? "greater than" : "contains" }
-                                                                : r,
-                                                            ),
+                                                          setFilterRulesByName(
+                                                            (prev) =>
+                                                              prev.map((r) =>
+                                                                r.id === rule.id
+                                                                  ? {
+                                                                      ...r,
+                                                                      name: c.name,
+                                                                      op:
+                                                                        c.type ===
+                                                                        "number"
+                                                                          ? "greater than"
+                                                                          : "contains",
+                                                                    }
+                                                                  : r,
+                                                              ),
                                                           );
                                                           setFilterFieldMenuOpen(
                                                             null,
@@ -1526,10 +1734,16 @@ export default function BasePage() {
                                                               : r,
                                                           ),
                                                         );
-                                                        setFilterRulesByName((prev) =>
-                                                          prev.map((r) =>
-                                                            r.id === rule.id ? { ...r, op: o } : r,
-                                                          ),
+                                                        setFilterRulesByName(
+                                                          (prev) =>
+                                                            prev.map((r) =>
+                                                              r.id === rule.id
+                                                                ? {
+                                                                    ...r,
+                                                                    op: o,
+                                                                  }
+                                                                : r,
+                                                            ),
                                                         );
                                                         setFilterOpMenuOpen(
                                                           null,
@@ -1558,12 +1772,16 @@ export default function BasePage() {
                                               const v = e.target.value;
                                               setFilterRules((prev) =>
                                                 prev.map((r) =>
-                                                  r.id === rule.id ? { ...r, value: v } : r,
+                                                  r.id === rule.id
+                                                    ? { ...r, value: v }
+                                                    : r,
                                                 ),
                                               );
                                               setFilterRulesByName((prev) =>
                                                 prev.map((r) =>
-                                                  r.id === rule.id ? { ...r, value: v } : r,
+                                                  r.id === rule.id
+                                                    ? { ...r, value: v }
+                                                    : r,
                                                 ),
                                               );
                                             }}
@@ -1581,10 +1799,9 @@ export default function BasePage() {
                                         >
                                           <button
                                             type="button"
-                                            onClick={() => {
-                                              setFilterRules((prev) => prev.filter((r) => r.id !== rule.id));
-                                              setFilterRulesByName((prev) => prev.filter((r) => r.id !== rule.id));
-                                            }}
+                                            onClick={() =>
+                                              handleRemoveFilterRule(rule.id)
+                                            }
                                             className="flex h-full w-full items-center justify-center p-1 text-slate-500 transition hover:bg-slate-50"
                                           >
                                             <svg
@@ -1647,20 +1864,33 @@ export default function BasePage() {
                             <div className="flex items-center gap-6 text-[13px]">
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  const newId = `f-${Date.now().toString(36)}`;
+                                  const defaultOp =
+                                    columns[0]?.type === "number"
+                                      ? "greater than"
+                                      : "contains";
                                   setFilterRules((prev) => [
                                     ...prev,
                                     {
-                                      id: `f-${Date.now().toString(36)}`,
+                                      id: newId,
                                       columnId: columns[0]?.id ?? null,
-                                      op:
-                                        columns[0]?.type === "number"
-                                          ? "greater than"
-                                          : "contains",
+                                      op: defaultOp,
                                       value: "",
+                                      join: prev.length > 0 ? "and" : undefined,
                                     },
-                                  ])
-                                }
+                                  ]);
+                                  setFilterRulesByName((prev) => [
+                                    ...prev,
+                                    {
+                                      id: newId,
+                                      name: columns[0]?.name ?? "",
+                                      op: defaultOp,
+                                      value: "",
+                                      join: prev.length > 0 ? "and" : undefined,
+                                    },
+                                  ]);
+                                }}
                                 className="flex items-center text-blue-600 transition hover:text-blue-700"
                               >
                                 <svg
@@ -1731,7 +1961,7 @@ export default function BasePage() {
                 if (action.label === "Sort") {
                   return (
                     <div
-                      key={action.label}
+                      key={`${action.label || "icon"}-${idx}`}
                       className="relative"
                       ref={sortContainerRef}
                     >
@@ -1747,7 +1977,7 @@ export default function BasePage() {
                             setSortOpen((open) => !open);
                           }
                         }}
-                        className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
+                        className={`flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100 ${
                           sortOpen || sortEditorOpen || sortBy.length > 0
                             ? "bg-[#FFE0CC]"
                             : ""
@@ -1982,7 +2212,7 @@ export default function BasePage() {
                                         </svg>
                                       </button>
                                       {sortDirMenuOpen === sort.columnId ? (
-                                        <div className="absolute left-0 top-full z-30 w-full rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
+                                        <div className="absolute top-full left-0 z-30 w-full rounded-sm border border-slate-200 bg-white text-sm text-slate-700 shadow-2xl">
                                           <div className="py-1">
                                             {(column.type === "number"
                                               ? ([
@@ -2195,7 +2425,7 @@ export default function BasePage() {
                   );
                   return (
                     <div
-                      key={action.label}
+                      key={`${action.label || "icon"}-${idx}`}
                       className="relative"
                       ref={hideContainerRef}
                     >
@@ -2206,7 +2436,7 @@ export default function BasePage() {
                           setSortEditorOpen(false);
                           setHideOpen((open) => !open);
                         }}
-                        className={`flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50 ${
+                        className={`flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100 ${
                           hideOpen || hiddenCount > 0
                             ? "bg-blue-50 text-blue-700"
                             : ""
@@ -2330,11 +2560,11 @@ export default function BasePage() {
                 }
                 return (
                   <button
-                    key={action.label}
-                    className="flex items-center gap-2 rounded-lg border border-transparent px-3 py-1.5 transition hover:border-slate-200 hover:bg-slate-50"
+                    key={`${action.label || "icon"}-${idx}`}
+                    className="flex items-center gap-2 rounded-sm px-1 py-0.5 transition hover:bg-slate-100"
                   >
                     {action.icon}
-                    <span>{action.label}</span>
+                    {action.label ? <span>{action.label}</span> : null}
                   </button>
                 );
               })}
@@ -2382,24 +2612,22 @@ export default function BasePage() {
                     setSortOpen(false);
                     setSearchOpen((open) => !open);
                   }}
-                  className={`rounded-lg border border-transparent p-2 transition hover:border-slate-200 hover:bg-slate-50 ${
+                  className={`rounded-sm p-1 transition hover:bg-slate-100 ${
                     searchOpen ? "bg-slate-100" : ""
                   }`}
                   title="Find in view"
                 >
                   <svg
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4 text-slate-600"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 16 16"
+                    className="icon flex-none"
+                    style={{ shapeRendering: "geometricPrecision" }}
                   >
-                    <path
-                      d="M12.5 12.5l4 4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                    <use
+                      fill="currentColor"
+                      href="/icons/icon_definitions.svg?v=7e5e412db1688836c034e0fb6f990eee#MagnifyingGlass"
                     />
-                    <circle cx="9" cy="9" r="5" />
                   </svg>
                 </button>
                 {searchOpen ? (
