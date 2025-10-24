@@ -306,6 +306,94 @@ export default function Home() {
 
         <div className="space-y-8">
           <div>
+            <h1 className="mb-4 text-2xl font-semibold text-slate-900">Home</h1>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Create a base with AI"
+                  className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                >
+                  <div className="flex items-center">
+                    <svg width="20" height="20" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                      <use
+                        fill="rgb(221, 4, 168)"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Omni"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Omni"
+                      />
+                    </svg>
+                    <h2 className="ml-3 text-[15px] font-semibold leading-6 text-slate-900">Start with Omni</h2>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">Use AI to build a custom app tailored to your workflow</p>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Create a base with templates"
+                  className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                >
+                  <div className="flex items-center">
+                    <svg width="20" height="20" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                      <use
+                        fill="rgb(99, 73, 141)"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFour"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#GridFour"
+                      />
+                    </svg>
+                    <h2 className="ml-3 text-[15px] font-semibold leading-6 text-slate-900">Start with templates</h2>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">Select a template to get started and customize as you go.</p>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Create a base from upload"
+                  className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                >
+                  <div className="flex items-center">
+                    <svg width="20" height="20" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                      <use
+                        fill="rgb(13, 127, 120)"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowUp"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#ArrowUp"
+                      />
+                    </svg>
+                    <h2 className="ml-3 text-[15px] font-semibold leading-6 text-slate-900">Quickly upload</h2>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">Easily migrate your existing projects in just a few minutes.</p>
+                </div>
+              </div>
+
+              <div>
+                <div
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Create Base from scratch"
+                  className="h-full cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                >
+                  <div className="flex items-center">
+                    <svg width="20" height="20" viewBox="0 0 16 16" className="flex-none icon" style={{ shapeRendering: "geometricPrecision" }}>
+                      <use
+                        fill="rgb(59, 102, 163)"
+                        href="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Table"
+                        xlinkHref="/icons/icon_definitions.svg?v=05713843be5cdcdcd897e00de0785cfe#Table"
+                      />
+                    </svg>
+                    <h2 className="ml-3 text-[15px] font-semibold leading-6 text-slate-900">Build an app on your own</h2>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-500">Start with a blank app and build your ideal workflow.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div>
             <div className="flex items-center justify-between">
               <button
                 type="button"
