@@ -229,7 +229,8 @@ export default function Home() {
         today.push(item.base);
       } else if (diffDays >= 1 && diffDays <= 7) {
         past7.push(item.base);
-      } else if (diffDays >= 8 && diffDays <= 30) {
+      } else {
+        // Treat 8+ days (including >30) as 'Past 30 days' to ensure older items still render
         past30.push(item.base);
       }
     }
