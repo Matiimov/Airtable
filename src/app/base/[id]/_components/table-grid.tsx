@@ -120,7 +120,7 @@ export function TableGrid({
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 1500 as const, // Larger chunks for smoother scrolling
+      limit: 500 as const, // Smaller pages for faster response times
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
       ...(filters && filters.length > 0 ? { filters } : {}),
     }),
@@ -132,7 +132,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 1500 as const, // Larger chunks for smoother scrolling
+            limit: 500 as const, // Smaller pages for faster response times
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
             ...(filters && filters.length > 0 ? { filters } : {}),
           }
@@ -1503,8 +1503,8 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const PAGE_SIZE = 1500; // keep in sync with queryInput.limit
-  const PREFETCH_REMAINING_ROWS = 500; // Fetch next page when 500 rows remain unscrolled
+  const PAGE_SIZE = 500; // keep in sync with queryInput.limit
+  const PREFETCH_REMAINING_ROWS = 400; // Fetch next page when 400 rows remain unscrolled
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // Row-based prefetch trigger: fetch when user scrolls past threshold
@@ -1545,7 +1545,8 @@ export function TableGrid({
 
   // Removed: prewarm is now handled by initial prefetch below
 
-  // Prefetch 2 additional pages immediately after first page loads (total 3 pages = 4500 rows)
+  // Initial load: fetch first page (500 rows), then immediately fetch 5 more pages (2500 rows)
+  // Total buffered: 3000 rows to prevent loading states
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const pages = activeQuery.data?.pages?.length ?? 0;
@@ -1554,8 +1555,9 @@ export function TableGrid({
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
       
-      // Prefetch 2 more pages sequentially
-      for (let i = 0; i < 2; i++) {
+      // Aggressively prefetch 5 more pages (2500 rows) to buffer ahead
+      // This gives us 3000 total rows: 500 (initial) + 2500 (prefetch)
+      for (let i = 0; i < 5; i++) {
         if (!hasNextPageRef.current) break;
         if (isFetchingNextPageRef.current) break;
         fetchInProgressRef.current = true;
@@ -1571,30 +1573,31 @@ export function TableGrid({
     return () => clearTimeout(timer);
   }, [activeQuery.isSuccess, activeQuery.data?.pages?.length]);
 
-  // When Page 2 becomes visible, prefetch Page 4 in the background
-  const didPrefetchOnEnterPage2Ref = useRef(false);
+  // Continuous prefetching: whenever we enter a new page, prefetch the next one
+  const lastPrefetchedPageRef = useRef(0);
   useEffect(() => {
     // Reset when context changes
-    didPrefetchOnEnterPage2Ref.current = false;
+    lastPrefetchedPageRef.current = 0;
   }, [tableId, isSearching]);
   useEffect(() => {
     if (!activeQuery.isSuccess) return;
     const topIndex = virtualItems[0]?.index ?? 0;
-    const currentPageInView = Math.floor(topIndex / PAGE_SIZE) + 1; // 1-based
+    const currentPageInView = Math.floor(topIndex / PAGE_SIZE); // 0-based
     const pagesLoaded = activeQuery.data?.pages?.length ?? 0;
+    
+    // When we enter a new page that we haven't triggered prefetch for yet
     if (
-      currentPageInView >= 2 &&
-      !didPrefetchOnEnterPage2Ref.current &&
-      pagesLoaded >= 3 &&
+      currentPageInView > lastPrefetchedPageRef.current &&
+      currentPageInView < pagesLoaded - 2 && // Only if we're not already near the end
       hasNextPageRef.current &&
       !isFetchingNextPageRef.current &&
       !fetchInProgressRef.current
     ) {
-      didPrefetchOnEnterPage2Ref.current = true;
+      lastPrefetchedPageRef.current = currentPageInView;
       fetchInProgressRef.current = true;
       void (async () => {
         try {
-          await fetchNextPageRef.current?.(); // fetch Page 4
+          await fetchNextPageRef.current?.();
         } finally {
           fetchInProgressRef.current = false;
         }
