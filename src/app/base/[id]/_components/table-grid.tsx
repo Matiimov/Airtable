@@ -120,7 +120,7 @@ export function TableGrid({
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 1000 as const, // Balanced page size for faster TTFB
+      limit: 1500 as const, // Larger chunks for smoother scrolling
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
       ...(filters && filters.length > 0 ? { filters } : {}),
     }),
@@ -132,7 +132,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 1000 as const, // Balanced page size for faster TTFB
+            limit: 1500 as const, // Larger chunks for smoother scrolling
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
             ...(filters && filters.length > 0 ? { filters } : {}),
           }
@@ -196,7 +196,6 @@ export function TableGrid({
   const fetchInProgressRef = useRef(false);
   const fetchNextPageRef = useRef(fetchNextPage);
   const didInitialTopOffRef = useRef(false);
-  const didPrewarmOnScrollRef = useRef(false);
   useEffect(() => {
     hasNextPageRef.current = hasNextPage;
   }, [hasNextPage]);
@@ -206,9 +205,9 @@ export function TableGrid({
   useEffect(() => {
     fetchNextPageRef.current = fetchNextPage;
   }, [fetchNextPage]);
-  // Reset prewarm when table or search mode toggles
+  // Reset initial prefetch flag when table or search mode changes
   useEffect(() => {
-    didPrewarmOnScrollRef.current = false;
+    didInitialTopOffRef.current = false;
   }, [tableId, isSearching]);
 
   const maybeFetchMore = useCallback(async () => {
@@ -1504,7 +1503,7 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const PREFETCH_REMAINING_ROWS = 250; // Fetch next page when 250 rows remain unscrolled
+  const PREFETCH_REMAINING_ROWS = 400; // Fetch next page when 400 rows remain unscrolled
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // Row-based prefetch trigger: fetch when user scrolls past threshold
@@ -1543,35 +1542,9 @@ export function TableGrid({
     };
   }, [maybeFetchMore, rowsData.length]);
 
-  // Aggressive prewarm: fetch next page on ANY user interaction
-  useEffect(() => {
-    const root = scrollContainerRef.current;
-    if (!root) return;
+  // Removed: prewarm is now handled by initial prefetch below
 
-    const prewarmOnce = () => {
-      if (didPrewarmOnScrollRef.current) return;
-      didPrewarmOnScrollRef.current = true;
-      if (!hasNextPageRef.current) return;
-      if (isFetchingNextPageRef.current || fetchInProgressRef.current) return;
-      fetchInProgressRef.current = true;
-      void fetchNextPageRef.current?.().finally(() => {
-        fetchInProgressRef.current = false;
-      });
-    };
-
-    // Trigger prewarm on first scroll, pointer move, or touch
-    root.addEventListener("scroll", prewarmOnce, { passive: true, once: true });
-    root.addEventListener("pointermove", prewarmOnce, { passive: true, once: true });
-    root.addEventListener("touchstart", prewarmOnce, { passive: true, once: true });
-
-    return () => {
-      root.removeEventListener("scroll", prewarmOnce as EventListener);
-      root.removeEventListener("pointermove", prewarmOnce as EventListener);
-      root.removeEventListener("touchstart", prewarmOnce as EventListener);
-    };
-  }, []);
-
-  // Immediate background prefetch after first page loads (no user interaction needed)
+  // Prefetch 2 additional pages immediately after first page loads (total 3 pages = 4500 rows)
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const pages = activeQuery.data?.pages?.length ?? 0;
@@ -1579,18 +1552,21 @@ export function TableGrid({
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      // Immediately prefetch one more page in the background
-      if (!hasNextPageRef.current) return;
-      if (isFetchingNextPageRef.current || fetchInProgressRef.current) return;
-      fetchInProgressRef.current = true;
-      try {
-        await fetchNextPageRef.current?.();
-      } finally {
-        fetchInProgressRef.current = false;
+      
+      // Prefetch 2 more pages sequentially
+      for (let i = 0; i < 2; i++) {
+        if (!hasNextPageRef.current) break;
+        if (isFetchingNextPageRef.current) break;
+        fetchInProgressRef.current = true;
+        try {
+          await fetchNextPageRef.current?.();
+        } finally {
+          fetchInProgressRef.current = false;
+        }
       }
     };
     // Small delay to let initial render complete, then prefetch
-    const timer = setTimeout(() => void run(), 100);
+    const timer = setTimeout(() => void run(), 50);
     return () => clearTimeout(timer);
   }, [activeQuery.isSuccess, activeQuery.data?.pages?.length]);
 
