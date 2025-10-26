@@ -405,7 +405,8 @@ export default function BasePage() {
       setFilterRules([]);
     }
     setTimeout(() => setIsRestoringView(false), 300);
-  }, [activeView?.id, updateConfigMutation]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeView?.id]);
 
   const persistHiddenColumns = useCallback(
     (next: string[]) => {
