@@ -4,7 +4,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from "react";
@@ -97,8 +96,12 @@ export function TableGrid({
   filters,
 }: TableGridProps) {
   const utils = api.useUtils();
-  const pendingCellsRef = useRef<Set<string>>(new Set());
-  const [, forcePendingUpdate] = useReducer((value: number) => value + 1, 0);
+  const persistVersionRef = useRef<Map<string, number>>(new Map());
+  const lastPersistedRef = useRef<Map<string, string | null>>(new Map());
+  const persistTimersRef = useRef<
+    Map<string, ReturnType<typeof setTimeout>>
+  >(new Map());
+  const inFlightCountRef = useRef(0);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
@@ -481,6 +484,13 @@ export function TableGrid({
 
   const cancelEditing = useCallback(() => {
     if (editingCell) {
+      // Cancel any scheduled persistence for the active cell
+      const key = `${editingCell.rowId}:${editingCell.columnId}`;
+      const t = persistTimersRef.current.get(key);
+      if (t) {
+        clearTimeout(t);
+        persistTimersRef.current.delete(key);
+      }
       focusCell(editingCell);
     }
     setEditingCell(null);
@@ -628,6 +638,9 @@ export function TableGrid({
         clearTimeout(savingVisualTimerRef.current);
         savingVisualTimerRef.current = null;
       }
+      // Clear any pending onChange persistence timers
+      persistTimersRef.current.forEach((t) => clearTimeout(t));
+      persistTimersRef.current.clear();
     };
   }, []);
 
@@ -758,30 +771,7 @@ export function TableGrid({
     }
   }, [selectedColumnId, visibleDataColumnIds]);
 
-  const markCellPending = useCallback(
-    (key: string) => {
-      const pending = pendingCellsRef.current;
-      const previousSize = pending.size;
-      pending.add(key);
-      if (pending.size !== previousSize) {
-        forcePendingUpdate();
-      }
-      return pending.size;
-    },
-    [forcePendingUpdate],
-  );
-
-  const clearCellPending = useCallback(
-    (key: string) => {
-      const pending = pendingCellsRef.current;
-      const existed = pending.delete(key);
-      if (existed) {
-        forcePendingUpdate();
-      }
-      return pending.size;
-    },
-    [forcePendingUpdate],
-  );
+  
   const getCellCoordinates = useCallback(
     (cell: { rowId: string; columnId: string } | null) => {
       if (!cell) return null;
@@ -842,6 +832,164 @@ export function TableGrid({
     [columnIds, gridRows, focusCellByPosition, focusedCell, getCellCoordinates],
   );
 
+  const persistCellValue = useCallback(
+    (rowId: string, columnId: string, value: string) => {
+      const valueToPersist = value.length === 0 ? null : value;
+
+      const previousInfinite =
+        utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
+      const previousSearchInfinite = searchQueryInput
+        ? utils.row.searchRows.getInfiniteData(searchQueryInput)
+        : null;
+
+      // Optimistic update for default query
+      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (data) => {
+        if (!data) return data;
+        return {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) => {
+              if (item.id !== rowId) return item;
+              const currentJson = (item.data as Prisma.JsonObject | null) ?? {};
+              const nextJson: Prisma.JsonObject = { ...currentJson };
+              if (valueToPersist === null) delete nextJson[columnId];
+              else nextJson[columnId] = valueToPersist;
+              return { ...item, data: nextJson };
+            }),
+          })),
+        };
+      });
+
+      // Optimistic update for search query (if active)
+      if (searchQueryInput) {
+        utils.row.searchRows.setInfiniteData(searchQueryInput, (data) => {
+          if (!data) return data;
+          return {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              items: page.items.map((item) => {
+                if (item.id !== rowId) return item;
+                const currentJson = (item.data as Prisma.JsonObject | null) ?? {};
+                const nextJson: Prisma.JsonObject = { ...currentJson };
+                if (valueToPersist === null) delete nextJson[columnId];
+                else nextJson[columnId] = valueToPersist;
+                return { ...item, data: nextJson };
+              }),
+            })),
+          };
+        });
+      }
+
+      const key = `${rowId}:${columnId}`;
+      const currentVersion = (persistVersionRef.current.get(key) ?? 0) + 1;
+      persistVersionRef.current.set(key, currentVersion);
+      lastPersistedRef.current.set(key, valueToPersist === null ? null : value);
+
+      // Mark header as saving
+      inFlightCountRef.current += 1;
+      onSavingStateChange?.("saving");
+
+      updateCell.mutate(
+        { rowId, columnId, value: valueToPersist },
+        {
+          onSuccess: (updatedRow) => {
+            const v = persistVersionRef.current.get(key);
+            if (v !== currentVersion) return; // stale response, ignore
+
+            // Normalize to server value
+            utils.row.getByTableIdInfinite.setInfiniteData(
+              queryInput,
+              (data) => {
+                if (!data) return data;
+                return {
+                  ...data,
+                  pages: data.pages.map((page) => ({
+                    ...page,
+                    items: page.items.map((item) => {
+                      if (item.id !== updatedRow.id) return item;
+                      const normalizedData =
+                        (updatedRow.data as Prisma.JsonObject | null) ?? {};
+                      return { ...item, data: normalizedData };
+                    }),
+                  })),
+                };
+              },
+            );
+
+            if (searchQueryInput) {
+              utils.row.searchRows.setInfiniteData(
+                searchQueryInput,
+                (data) => {
+                  if (!data) return data;
+                  return {
+                    ...data,
+                    pages: data.pages.map((page) => ({
+                      ...page,
+                      items: page.items.map((item) => {
+                        if (item.id !== updatedRow.id) return item;
+                        const normalizedData =
+                          (updatedRow.data as Prisma.JsonObject | null) ?? {};
+                        return { ...item, data: normalizedData };
+                      }),
+                    })),
+                  };
+                },
+              );
+            }
+          },
+          onError: () => {
+            const v = persistVersionRef.current.get(key);
+            if (v !== currentVersion) return; // newer change exists; don't rollback
+            utils.row.getByTableIdInfinite.setInfiniteData(
+              queryInput,
+              previousInfinite ?? undefined,
+            );
+            if (searchQueryInput) {
+              utils.row.searchRows.setInfiniteData(
+                searchQueryInput,
+                previousSearchInfinite ?? undefined,
+              );
+            }
+          },
+          onSettled: () => {
+            // heal any drift lazily
+            void utils.row.getByTableIdInfinite.invalidate(queryInput, {
+              refetchType: "inactive",
+            });
+            // if no more requests in flight, show Saved after a short delay
+            inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
+            if (inFlightCountRef.current === 0) {
+              if (savingVisualTimerRef.current) {
+                clearTimeout(savingVisualTimerRef.current);
+              }
+              savingVisualTimerRef.current = setTimeout(() => {
+                onSavingStateChange?.("saved");
+                savingVisualTimerRef.current = null;
+              }, 1000);
+            }
+          },
+        },
+      );
+    },
+    [queryInput, searchQueryInput, updateCell, utils, onSavingStateChange],
+  );
+
+  const schedulePersistCellValue = useCallback(
+    (rowId: string, columnId: string, value: string) => {
+      const key = `${rowId}:${columnId}`;
+      const existing = persistTimersRef.current.get(key);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        persistTimersRef.current.delete(key);
+        persistCellValue(rowId, columnId, value);
+      }, 250);
+      persistTimersRef.current.set(key, timer);
+    },
+    [persistCellValue],
+  );
+
   const commitEditing = useCallback(
     (
       nextCell?: { rowId: string; columnId: string } | null,
@@ -878,25 +1026,8 @@ export function TableGrid({
           : "";
       const hasChanged = previousValue !== editingValue;
 
-      const updatedRows = hasChanged
-        ? currentRows.map((row) => {
-            if (row.id !== rowId) return row;
-            const nextData = { ...row.data };
-            if (editingValue.length === 0) {
-              delete nextData[columnId];
-            } else {
-              nextData[columnId] = editingValue;
-            }
-            return {
-              ...row,
-              data: nextData,
-            };
-          })
-        : currentRows;
-
-      const nextRowsReference = hasChanged ? updatedRows : currentRows;
       if (nextCell) {
-        const nextRow = nextRowsReference.find(
+        const nextRow = gridRows.find(
           (row) => row.id === nextCell.rowId,
         );
         const nextRawValue = nextRow?.data[nextCell.columnId];
@@ -921,176 +1052,31 @@ export function TableGrid({
       if (!hasChanged) {
         return;
       }
-
-      const valueToPersist = editingValue.length === 0 ? null : editingValue;
-
-      const previousInfinite =
-        utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
-      const previousSearchInfinite = searchQueryInput
-        ? utils.row.searchRows.getInfiniteData(searchQueryInput)
-        : null;
-
-      utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (data) => {
-        if (!data) return data;
-        return {
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            items: page.items.map((item) => {
-              if (item.id !== rowId) return item;
-              const currentJson = (item.data as Prisma.JsonObject | null) ?? {};
-              const nextJson: Prisma.JsonObject = { ...currentJson };
-              if (valueToPersist === null) {
-                delete nextJson[columnId];
-              } else {
-                nextJson[columnId] = valueToPersist;
-              }
-              return {
-                ...item,
-                data: nextJson,
-              };
-            }),
-          })),
-        };
-      });
-
-      if (searchQueryInput) {
-        utils.row.searchRows.setInfiniteData(searchQueryInput, (data) => {
-          if (!data) return data;
-          return {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              items: page.items.map((item) => {
-                if (item.id !== rowId) return item;
-                const currentJson =
-                  (item.data as Prisma.JsonObject | null) ?? {};
-                const nextJson: Prisma.JsonObject = { ...currentJson };
-                if (valueToPersist === null) {
-                  delete nextJson[columnId];
-                } else {
-                  nextJson[columnId] = valueToPersist;
-                }
-                return {
-                  ...item,
-                  data: nextJson,
-                };
-              }),
-            })),
-          };
-        });
+      // Flush any scheduled debounce and persist if not yet persisted
+      const key = `${rowId}:${columnId}`;
+      const existing = persistTimersRef.current.get(key);
+      if (existing) {
+        clearTimeout(existing);
+        persistTimersRef.current.delete(key);
       }
-
-      const pendingKey = `${rowId}:${columnId}`;
-      markCellPending(pendingKey);
-      onSavingStateChange?.("saving");
-      if (savingVisualTimerRef.current) {
-        clearTimeout(savingVisualTimerRef.current);
+      const last = lastPersistedRef.current.get(key);
+      const nextComparable = editingValue.length === 0 ? null : editingValue;
+      if (nextComparable !== (last ?? null)) {
+        persistCellValue(rowId, columnId, editingValue);
       }
-      savingVisualTimerRef.current = setTimeout(() => {
-        onSavingStateChange?.("saved");
-        savingVisualTimerRef.current = null;
-      }, 1000);
-
-      updateCell.mutate(
-        { rowId, columnId, value: valueToPersist },
-        {
-          onSuccess: (updatedRow) => {
-            const remaining = clearCellPending(pendingKey);
-            utils.row.getByTableIdInfinite.setInfiniteData(
-              queryInput,
-              (data) => {
-                if (!data) return data;
-                return {
-                  ...data,
-                  pages: data.pages.map((page) => ({
-                    ...page,
-                    items: page.items.map((item) => {
-                      if (item.id !== updatedRow.id) return item;
-                      const normalizedData =
-                        (updatedRow.data as Prisma.JsonObject | null) ?? {};
-                      return {
-                        ...item,
-                        data: normalizedData,
-                      };
-                    }),
-                  })),
-                };
-              },
-            );
-            if (searchQueryInput) {
-              utils.row.searchRows.setInfiniteData(searchQueryInput, (data) => {
-                if (!data) return data;
-                return {
-                  ...data,
-                  pages: data.pages.map((page) => ({
-                    ...page,
-                    items: page.items.map((item) => {
-                      if (item.id !== updatedRow.id) return item;
-                      const normalizedData =
-                        (updatedRow.data as Prisma.JsonObject | null) ?? {};
-                      return {
-                        ...item,
-                        data: normalizedData,
-                      };
-                    }),
-                  })),
-                };
-              });
-            }
-            if (remaining === 0) {
-              onSavingStateChange?.("saved");
-            }
-          },
-          onSettled: () => {
-            // Light revalidation: mark as stale to heal any drift from server normalization
-            // This catches edge cases like server-side validation or type coercion
-            // Only invalidate inactive queries to avoid triggering immediate refetch
-            void utils.row.getByTableIdInfinite.invalidate(queryInput, {
-              refetchType: "inactive",
-            });
-          },
-          onError: () => {
-            if (savingVisualTimerRef.current) {
-              clearTimeout(savingVisualTimerRef.current);
-              savingVisualTimerRef.current = null;
-            }
-            const remaining = clearCellPending(pendingKey);
-            utils.row.getByTableIdInfinite.setInfiniteData(
-              queryInput,
-              previousInfinite ?? undefined,
-            );
-            if (searchQueryInput) {
-              utils.row.searchRows.setInfiniteData(
-                searchQueryInput,
-                previousSearchInfinite ?? undefined,
-              );
-            }
-            if (remaining === 0) {
-              onSavingStateChange?.("idle");
-            } else {
-              onSavingStateChange?.("saving");
-            }
-          },
-          // Removed invalidations - optimistic updates handle UI consistency
-          // Only invalidate on error recovery, which is handled above
-        },
-      );
     },
     [
-      clearCellPending,
       columns,
       editingCell,
       editingValue,
       focusCell,
       gridRows,
-      markCellPending,
       onSavingStateChange,
+      persistCellValue,
+      persistTimersRef,
+      lastPersistedRef,
       setFocusedCellState,
       queryInput,
-      searchQueryInput,
-      updateCell,
-      utils,
     ],
   );
 
@@ -1216,8 +1202,7 @@ export function TableGrid({
           typeof rawValue === "number" || typeof rawValue === "string"
             ? String(rawValue)
             : "";
-        const pendingKey = `${row.original.id}:${column.id}`;
-        const isPending = pendingCellsRef.current.has(pendingKey);
+        
         const isFocused =
           focusedCell?.rowId === row.original.id &&
           focusedCell.columnId === column.id;
@@ -1263,6 +1248,7 @@ export function TableGrid({
                       setValidationError("Please enter a number");
                     }
                   }
+                  suppressRefocusOnBlurRef.current = false;
                 }}
                 onChange={(event) => {
                   const next = event.target.value;
@@ -1275,6 +1261,20 @@ export function TableGrid({
                   }
                   setEditingValue(next);
                   setValidationError(null);
+                  // Persist onChange (debounced). For numbers, only when value is complete or empty
+                  if (column.type === "number") {
+                    const trimmed = next.trim();
+                    if (trimmed.length === 0) {
+                      schedulePersistCellValue(row.original.id, column.id, "");
+                    } else {
+                      const complete = /^-?\d+(?:\.\d+)?$/.test(trimmed);
+                      if (complete) {
+                        schedulePersistCellValue(row.original.id, column.id, next);
+                      }
+                    }
+                  } else {
+                    schedulePersistCellValue(row.original.id, column.id, next);
+                  }
                 }}
                 onBlur={() => {
                   commitEditing(null, {
@@ -1361,25 +1361,11 @@ export function TableGrid({
               isFocused
                 ? "border-blue-500 ring-2 ring-blue-400 ring-offset-1"
                 : ""
-            } ${outlineClass} ${isPending ? "opacity-70" : ""} ${textClass}`}
+            } ${outlineClass} ${textClass}`}
           >
             <span className="block truncate text-ellipsis whitespace-nowrap">
               {displayValue}
             </span>
-            {isPending ? (
-              <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-slate-400">
-                <svg
-                  viewBox="0 0 16 16"
-                  className="h-3.5 w-3.5 animate-spin"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <circle cx="8" cy="8" r="6" className="opacity-20" />
-                  <path d="M14 8a6 6 0 0 0-6-6" strokeLinecap="round" />
-                </svg>
-              </span>
-            ) : null}
           </div>
         );
       },
@@ -1959,7 +1945,9 @@ export function TableGrid({
                           : isRowNumberCol && isRowMatchHighlighted
                             ? "bg-amber-100"
                             : cellMatchesInRow
-                              ? (isActiveMatchCell ? "bg-amber-200" : "bg-amber-100")
+                              ? isActiveMatchCell
+                                ? "bg-amber-200"
+                                : "bg-amber-100"
                               : isSortedCell
                                 ? "bg-[#fff2ea]"
                                 : isSelectedCol
