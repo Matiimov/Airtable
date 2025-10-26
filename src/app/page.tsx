@@ -107,7 +107,6 @@ export default function Home() {
   const utils = api.useUtils();
   const [showModal, setShowModal] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(true);
-  const [baseName, setBaseName] = useState("Untitled Base");
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -126,15 +125,15 @@ export default function Home() {
   const { data: bases, isLoading } = api.base.getAll.useQuery();
   const { mutateAsync: createBase, isPending: isCreating } =
     api.base.create.useMutation({
-      onSuccess: async () => {
+      onSuccess: async (newBase) => {
         await utils.base.getAll.invalidate();
+        // Navigate to the newly created base
+        router.push(`/base/${newBase.id}`);
       },
     });
 
   const handleCreateBase = async () => {
-    const trimmed = baseName.trim();
-    if (!trimmed) return;
-    await createBase({ name: trimmed });
+    await createBase({ name: "Untitled Base" });
     setShowModal(false);
   };
 
@@ -205,7 +204,6 @@ export default function Home() {
   };
 
   const openCreateModal = () => {
-    setBaseName("Untitled Base");
     setShowModal(true);
   };
 
@@ -500,49 +498,125 @@ export default function Home() {
       </section>
 
       {showModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 backdrop-blur">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Create a new base
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Give your base a memorable name.
-            </p>
-            <form
-              className="mt-6 space-y-4"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                if (isCreating) return;
-                await handleCreateBase();
-              }}
-            >
-              <label className="flex flex-col gap-2 text-sm font-medium text-slate-700">
-                Base name
-                <input
-                  value={baseName}
-                  onChange={(event) => setBaseName(event.target.value)}
-                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-slate-500 focus:ring-2 focus:ring-slate-200 focus:outline-none"
-                  placeholder="Untitled Base"
-                  autoFocus
-                />
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
+        <div 
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowModal(false);
+          }}
+        >
+          <div 
+            className="relative mx-auto flex animate-in fade-in zoom-in-95 duration-200 flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+            style={{ width: '752px' }}
+            role="dialog"
+          >
+            {/* Header */}
+            <div className="flex flex-col justify-end border-b border-slate-200 px-10 py-9">
+              <h2 className="text-2xl font-bold text-slate-900">
+                How do you want to start?
+              </h2>
+            </div>
+
+            {/* Content */}
+            <div className="flex flex-col px-10 py-10">
+              <div className="flex gap-10">
+                {/* Build an app with Omni - Placeholder */}
+                <div
+                  tabIndex={0}
+                  role="button"
+                  className="flex cursor-pointer flex-col rounded-2xl border border-slate-200 shadow-sm transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  style={{ width: '340px' }}
+                  onClick={() => {
+                    // Placeholder - does nothing
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      // Placeholder - does nothing
+                    }
+                  }}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
+                  <div 
+                    className="relative flex w-full flex-col items-center justify-end overflow-hidden rounded-t-2xl"
+                    style={{ height: '200px' }}
+                  >
+                    <img
+                      src="https://static.airtable.com/images/Fast App Setup/Omni_2x.png"
+                      alt="Build an app with Omni"
+                      className="h-full w-full rounded-t-2xl object-cover"
+                      style={{ aspectRatio: '1.7 / 1' }}
+                    />
+                  </div>
+                  <div className="p-8">
+                    <div className="mb-4 flex items-center">
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Build an app with Omni
+                      </h2>
+                      <div className="ml-3 inline-flex items-center rounded-full bg-purple-100 px-3 py-0.5 text-sm font-medium text-purple-800">
+                        New
+                      </div>
+                    </div>
+                    <span className="text-base leading-relaxed text-slate-600">
+                      Use AI to build a custom app tailored to your workflow.
+                    </span>
+                  </div>
+                </div>
+
+                {/* Build an app on your own - Creates base */}
+                <div
+                  tabIndex={0}
+                  role="button"
+                  className="flex cursor-pointer flex-col rounded-2xl border border-slate-200 shadow-sm transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60"
+                  style={{ width: '340px' }}
+                  onClick={async () => {
+                    if (isCreating) return;
+                    await handleCreateBase();
+                  }}
+                  onKeyDown={async (e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !isCreating) {
+                      e.preventDefault();
+                      await handleCreateBase();
+                    }
+                  }}
                 >
-                  Create base
-                </button>
+                  <div 
+                    className="relative flex w-full flex-col items-center justify-end overflow-hidden rounded-t-2xl"
+                    style={{ height: '200px' }}
+                  >
+                    <img
+                      src="https://static.airtable.com/images/Fast App Setup/start-with-data.png"
+                      alt="Build an app on your own"
+                      className="h-full w-full rounded-t-2xl object-cover"
+                      style={{ aspectRatio: '1.7 / 1' }}
+                    />
+                  </div>
+                  <div className="p-8">
+                    <div className="mb-4 flex items-center">
+                      <h2 className="text-lg font-bold text-slate-900">
+                        Build an app on your own
+                      </h2>
+                    </div>
+                    <span className="text-base leading-relaxed text-slate-600">
+                      Start with a blank app and build your ideal workflow.
+                    </span>
+                  </div>
+                </div>
               </div>
-            </form>
+            </div>
+
+            {/* Close button */}
+            <button
+              tabIndex={0}
+              role="button"
+              aria-label="Close dialog"
+              onClick={() => setShowModal(false)}
+              className="absolute right-6 top-6 flex h-6 w-6 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" className="flex-none" style={{ shapeRendering: 'geometricPrecision' }}>
+                <path
+                  fill="currentColor"
+                  d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"
+                />
+              </svg>
+            </button>
           </div>
         </div>
       ) : null}
