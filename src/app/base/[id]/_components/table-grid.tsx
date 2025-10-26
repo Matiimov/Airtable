@@ -1503,64 +1503,51 @@ export function TableGrid({
   );
 
   const HEADER_HEIGHT = 32;
-  const SCROLL_FETCH_THRESHOLD_PCT = 0.4; // 40% from the bottom
+  const ROW_HEIGHT = 32;
+  const PREFETCH_REMAINING_ROWS = 250; // Fetch next page when 250 rows remain unscrolled
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
-  // IntersectionObserver-based fetching when within 40% of bottom
-  useEffect(() => {
-    const root = scrollContainerRef.current;
-    const target = sentinelRef.current;
-    if (!root || !target) return;
-
-    // Use viewport-based threshold: when sentinel enters the last 40% of the container
-    const computeMargin = () => Math.round(root.clientHeight * SCROLL_FETCH_THRESHOLD_PCT);
-
-    const setup = () => {
-      if (!root || !target) return;
-      const rootMargin = `0px 0px ${computeMargin()}px 0px`;
-      if (ioRef.current) ioRef.current.disconnect();
-      ioRef.current = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            ioRef.current?.unobserve(target);
-            void maybeFetchMore().finally(() => {
-              ioRef.current?.observe(target);
-            });
-          }
-        },
-        { root, rootMargin },
-      );
-      ioRef.current.observe(target);
-    };
-
-    setup();
-    const resizeObserver = new ResizeObserver(() => {
-      setup();
-    });
-    resizeObserver.observe(root);
-
-    return () => {
-      resizeObserver.disconnect();
-      if (ioRef.current) {
-        ioRef.current.disconnect();
-        ioRef.current = null;
-      }
-    };
-  }, [maybeFetchMore, rowsData.length, isSearching]);
-
+  // Row-based prefetch trigger: fetch when user scrolls past threshold
   useEffect(() => {
     const root = scrollContainerRef.current;
     if (!root) return;
-    // Fallback scroll listener: fetch when within 40% of viewport height from bottom
-    const threshold = () => Math.round(root.clientHeight * SCROLL_FETCH_THRESHOLD_PCT);
-    const handler = () => {
-      const distance = root.scrollHeight - root.scrollTop - root.clientHeight;
-      if (distance <= threshold()) {
+
+    const checkScrollPosition = () => {
+      const scrollTop = root.scrollTop;
+      const scrollHeight = root.scrollHeight;
+      const clientHeight = root.clientHeight;
+      const scrolled = scrollTop + clientHeight;
+      const remaining = scrollHeight - scrolled;
+      
+      // Convert remaining pixels to approximate row count
+      const remainingRows = Math.floor(remaining / ROW_HEIGHT);
+      
+      // Fetch when fewer than PREFETCH_REMAINING_ROWS remain
+      if (remainingRows <= PREFETCH_REMAINING_ROWS) {
         void maybeFetchMore();
       }
     };
-    // Prewarm once on first user scroll interaction
+
+    root.addEventListener("scroll", checkScrollPosition, { passive: true });
+    root.addEventListener("touchmove", checkScrollPosition, { passive: true });
+    const ro = new ResizeObserver(() => checkScrollPosition());
+    ro.observe(root);
+    
+    // Check immediately in case we need to fetch
+    checkScrollPosition();
+
+    return () => {
+      root.removeEventListener("scroll", checkScrollPosition as EventListener);
+      root.removeEventListener("touchmove", checkScrollPosition as EventListener);
+      ro.disconnect();
+    };
+  }, [maybeFetchMore, rowsData.length]);
+
+  // Aggressive prewarm: fetch next page on ANY user interaction
+  useEffect(() => {
+    const root = scrollContainerRef.current;
+    if (!root) return;
+
     const prewarmOnce = () => {
       if (didPrewarmOnScrollRef.current) return;
       didPrewarmOnScrollRef.current = true;
@@ -1571,50 +1558,41 @@ export function TableGrid({
         fetchInProgressRef.current = false;
       });
     };
-    root.addEventListener("scroll", handler, { passive: true });
-    root.addEventListener("touchmove", handler, { passive: true });
-    // Prewarm when the first scroll happens
-    root.addEventListener("scroll", prewarmOnce, { passive: true, once: true } as AddEventListenerOptions);
-    const ro = new ResizeObserver(() => handler());
-    ro.observe(root);
-    handler();
-    return () => {
-      root.removeEventListener("scroll", handler as EventListener);
-      root.removeEventListener("touchmove", handler as EventListener);
-      // No need to remove prewarmOnce when using once:true, but remove just in case
-      root.removeEventListener("scroll", prewarmOnce as EventListener);
-      ro.disconnect();
-    };
-  }, [maybeFetchMore]);
 
-  // After the first page has loaded, ensure we start with only one page (1000 rows)
+    // Trigger prewarm on first scroll, pointer move, or touch
+    root.addEventListener("scroll", prewarmOnce, { passive: true, once: true });
+    root.addEventListener("pointermove", prewarmOnce, { passive: true, once: true });
+    root.addEventListener("touchstart", prewarmOnce, { passive: true, once: true });
+
+    return () => {
+      root.removeEventListener("scroll", prewarmOnce as EventListener);
+      root.removeEventListener("pointermove", prewarmOnce as EventListener);
+      root.removeEventListener("touchstart", prewarmOnce as EventListener);
+    };
+  }, []);
+
+  // Immediate background prefetch after first page loads (no user interaction needed)
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
-    const el = scrollContainerRef.current;
-    if (!el) return;
     const pages = activeQuery.data?.pages?.length ?? 0;
     if (!activeQuery.isSuccess || pages === 0) return;
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      const MIN_ROWS = 1000;
-      const pageSize = 1000; // must match queryInput.limit
-      const current = rowsData.length;
-      const needed = Math.max(0, MIN_ROWS - current);
-      const toFetch = Math.min(5, Math.ceil(needed / pageSize)); // hard cap
-      for (let i = 0; i < toFetch; i++) {
-        if (!hasNextPageRef.current) break;
-        if (isFetchingNextPageRef.current) break;
-        fetchInProgressRef.current = true;
-        try {
-          await fetchNextPageRef.current?.();
-        } finally {
-          fetchInProgressRef.current = false;
-        }
+      // Immediately prefetch one more page in the background
+      if (!hasNextPageRef.current) return;
+      if (isFetchingNextPageRef.current || fetchInProgressRef.current) return;
+      fetchInProgressRef.current = true;
+      try {
+        await fetchNextPageRef.current?.();
+      } finally {
+        fetchInProgressRef.current = false;
       }
     };
-    void run();
-  }, [activeQuery.isSuccess, activeQuery.data?.pages?.length, rowsData.length]);
+    // Small delay to let initial render complete, then prefetch
+    const timer = setTimeout(() => void run(), 100);
+    return () => clearTimeout(timer);
+  }, [activeQuery.isSuccess, activeQuery.data?.pages?.length]);
 
   if (columnsLoading || rowsLoading) {
     return (
