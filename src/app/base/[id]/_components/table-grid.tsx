@@ -196,6 +196,7 @@ export function TableGrid({
   const fetchInProgressRef = useRef(false);
   const fetchNextPageRef = useRef(fetchNextPage);
   const didInitialTopOffRef = useRef(false);
+  const didPrewarmOnScrollRef = useRef(false);
   useEffect(() => {
     hasNextPageRef.current = hasNextPage;
   }, [hasNextPage]);
@@ -205,6 +206,10 @@ export function TableGrid({
   useEffect(() => {
     fetchNextPageRef.current = fetchNextPage;
   }, [fetchNextPage]);
+  // Reset prewarm when table or search mode toggles
+  useEffect(() => {
+    didPrewarmOnScrollRef.current = false;
+  }, [tableId, isSearching]);
 
   const maybeFetchMore = useCallback(async () => {
     if (!hasNextPageRef.current) return;
@@ -1498,7 +1503,7 @@ export function TableGrid({
   );
 
   const HEADER_HEIGHT = 32;
-  const SCROLL_FETCH_THRESHOLD_PCT = 0.5; // 50% from the bottom
+  const SCROLL_FETCH_THRESHOLD_PCT = 0.4; // 40% from the bottom
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // IntersectionObserver-based fetching when within 40% of bottom
@@ -1555,19 +1560,34 @@ export function TableGrid({
         void maybeFetchMore();
       }
     };
+    // Prewarm once on first user scroll interaction
+    const prewarmOnce = () => {
+      if (didPrewarmOnScrollRef.current) return;
+      didPrewarmOnScrollRef.current = true;
+      if (!hasNextPageRef.current) return;
+      if (isFetchingNextPageRef.current || fetchInProgressRef.current) return;
+      fetchInProgressRef.current = true;
+      void fetchNextPageRef.current?.().finally(() => {
+        fetchInProgressRef.current = false;
+      });
+    };
     root.addEventListener("scroll", handler, { passive: true });
     root.addEventListener("touchmove", handler, { passive: true });
+    // Prewarm when the first scroll happens
+    root.addEventListener("scroll", prewarmOnce, { passive: true, once: true } as AddEventListenerOptions);
     const ro = new ResizeObserver(() => handler());
     ro.observe(root);
     handler();
     return () => {
       root.removeEventListener("scroll", handler as EventListener);
       root.removeEventListener("touchmove", handler as EventListener);
+      // No need to remove prewarmOnce when using once:true, but remove just in case
+      root.removeEventListener("scroll", prewarmOnce as EventListener);
       ro.disconnect();
     };
   }, [maybeFetchMore]);
 
-  // After the first page has loaded, prefetch up to ~1500 rows total, once per table/search toggle
+  // After the first page has loaded, ensure we start with only one page (1000 rows)
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const el = scrollContainerRef.current;
@@ -1577,7 +1597,7 @@ export function TableGrid({
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      const MIN_ROWS = 1500;
+      const MIN_ROWS = 1000;
       const pageSize = 1000; // must match queryInput.limit
       const current = rowsData.length;
       const needed = Math.max(0, MIN_ROWS - current);
