@@ -102,6 +102,8 @@ export function TableGrid({
     Map<string, ReturnType<typeof setTimeout>>
   >(new Map());
   const inFlightCountRef = useRef(0);
+  const optimisticRowCounterRef = useRef(0);
+  const optimisticColCounterRef = useRef(0);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const rowVirtualizerRef = useRef<Virtualizer<HTMLDivElement, Element> | null>(
@@ -499,7 +501,9 @@ export function TableGrid({
   }, [editingCell, focusCell]);
   const createRow = api.row.createEmptyRow.useMutation({
     onMutate: async (variables) => {
-      const optimisticId = `optimistic-${Date.now()}`;
+      const optimisticId = `optimistic-row-${Date.now()}-${
+        (optimisticRowCounterRef.current = optimisticRowCounterRef.current + 1)
+      }`;
       const previous =
         utils.row.getByTableIdInfinite.getInfiniteData(queryInput);
       utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (oldData) => {
@@ -527,11 +531,19 @@ export function TableGrid({
       return { optimisticId, previous };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) {
-        utils.row.getByTableIdInfinite.setInfiniteData(
-          queryInput,
-          ctx.previous,
-        );
+      // Remove only the optimistic row we inserted to avoid clobbering
+      // other concurrent optimistic rows
+      if (ctx?.optimisticId) {
+        utils.row.getByTableIdInfinite.setInfiniteData(queryInput, (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            pages: old.pages.map((p) => ({
+              ...p,
+              items: p.items.filter((it) => it.id !== ctx.optimisticId),
+            })),
+          };
+        });
       }
     },
     onSuccess: async (newRow, _vars, ctx) => {
@@ -560,7 +572,10 @@ export function TableGrid({
 
   const createColumn = api.column.create.useMutation({
     onMutate: async (variables) => {
-      const optimisticId = `optimistic-col-${Date.now()}`;
+      const optimisticId = `optimistic-col-${Date.now()}-${
+        (optimisticColCounterRef.current =
+          optimisticColCounterRef.current + 1)
+      }`;
       const previous = utils.column.getByTableId.getData({ tableId });
       utils.column.getByTableId.setData({ tableId }, (old) => {
         const list: ColumnItem[] = old ? [...old] : [];
@@ -577,8 +592,13 @@ export function TableGrid({
       return { optimisticId, previous };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) {
-        utils.column.getByTableId.setData({ tableId }, ctx.previous);
+      // Remove only the optimistic column we inserted to avoid clobbering
+      // other concurrent optimistic columns
+      if (ctx?.optimisticId) {
+        utils.column.getByTableId.setData({ tableId }, (old) => {
+          if (!old) return old;
+          return old.filter((c) => c.id !== ctx.optimisticId);
+        });
       }
     },
     onSuccess: async (newCol, _vars, ctx) => {
@@ -645,7 +665,6 @@ export function TableGrid({
   }, []);
 
   const handleCreateColumn = useCallback(() => {
-    if (createColumn.isPending) return;
     const trimmedName = newColumnName.trim();
     const fallbackName = `Column ${columns.length + 1}`;
     createColumn.mutate(
@@ -1379,8 +1398,7 @@ export function TableGrid({
         <button
           type="button"
           onClick={(event) => openAddColumnModal(event.currentTarget)}
-          disabled={createColumn.isPending}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-slate-400 transition hover:text-slate-600 disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border-none bg-transparent text-slate-400 transition hover:text-slate-600"
           title="Add column"
         >
           <svg
@@ -1403,7 +1421,6 @@ export function TableGrid({
     columnIds,
     columns,
     commitEditing,
-    createColumn.isPending,
     editingCell?.columnId,
     editingCell?.rowId,
     editingValue,
@@ -1605,8 +1622,8 @@ export function TableGrid({
     );
   }
 
-  const handleAddRow = async () => {
-    await createRow.mutateAsync({ tableId });
+  const handleAddRow = () => {
+    createRow.mutate({ tableId });
   };
 
   return (
@@ -1695,10 +1712,9 @@ export function TableGrid({
               <button
                 type="button"
                 onClick={handleCreateColumn}
-                disabled={createColumn.isPending}
-                className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-70"
+                className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
               >
-                {createColumn.isPending ? "Creating…" : "Create field"}
+                Create field
               </button>
             </div>
           </div>
@@ -2040,8 +2056,7 @@ export function TableGrid({
                       <button
                         type="button"
                         onClick={handleAddRow}
-                        disabled={createRow.isPending}
-                        className="flex h-[32px] w-full items-center justify-center bg-transparent text-slate-400 transition hover:text-slate-600 focus:ring-0 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        className="flex h-[32px] w-full items-center justify-center bg-transparent text-slate-400 transition hover:text-slate-600 focus:ring-0 focus:outline-none"
                         title="Add row"
                       >
                         <svg
