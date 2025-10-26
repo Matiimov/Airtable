@@ -361,6 +361,27 @@ export default function BasePage() {
 
   useEffect(() => {
     if (!activeView) return;
+    
+    // CRITICAL: Before restoring the new view, flush any pending saves from the previous view
+    // This ensures filter changes are saved even if the filter dropdown was still open
+    const pending = pendingSaveRef.current;
+    if (pending && pending.viewId !== activeView.id) {
+      // Save pending changes for the previous view synchronously
+      lastSavedConfigStrRef.current = pending.configStr;
+      updateConfigMutation.mutate({ viewId: pending.viewId, config: pending.config });
+      pendingSaveRef.current = null;
+    }
+    
+    // Close all dropdowns when switching views to prevent confusion and ensure clean state
+    setFilterOpen(false);
+    setFilterFieldMenuOpen(null);
+    setFilterOpMenuOpen(null);
+    setSortOpen(false);
+    setSortEditorOpen(false);
+    setAddSortMenuOpen(false);
+    setSortDirMenuOpen(null);
+    setHideOpen(false);
+    
     setIsRestoringView(true);
     const config = activeView.config as unknown as {
       hiddenColumnIds?: string[];
@@ -384,7 +405,7 @@ export default function BasePage() {
       setFilterRules([]);
     }
     setTimeout(() => setIsRestoringView(false), 300);
-  }, [activeView?.id]);
+  }, [activeView?.id, updateConfigMutation]);
 
   const persistHiddenColumns = useCallback(
     (next: string[]) => {
