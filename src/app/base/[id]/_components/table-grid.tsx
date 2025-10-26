@@ -120,7 +120,7 @@ export function TableGrid({
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 2000 as const, // Larger page size to reduce loading states
+      limit: 1000 as const, // Balanced page size for faster TTFB
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
       ...(filters && filters.length > 0 ? { filters } : {}),
     }),
@@ -132,7 +132,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 2000 as const, // Larger page size to reduce loading states
+            limit: 1000 as const, // Balanced page size for faster TTFB
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
             ...(filters && filters.length > 0 ? { filters } : {}),
           }
@@ -1498,7 +1498,7 @@ export function TableGrid({
   );
 
   const HEADER_HEIGHT = 32;
-  const SCROLL_FETCH_THRESHOLD_PCT = 0.4; // 40% from the bottom
+  const SCROLL_FETCH_THRESHOLD_PCT = 0.5; // 50% from the bottom
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // IntersectionObserver-based fetching when within 40% of bottom
@@ -1567,7 +1567,7 @@ export function TableGrid({
     };
   }, [maybeFetchMore]);
 
-  // After the first page has loaded, prefetch up to 2000 rows total, once per table/search toggle
+  // After the first page has loaded, prefetch up to ~1500 rows total, once per table/search toggle
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const el = scrollContainerRef.current;
@@ -1577,8 +1577,8 @@ export function TableGrid({
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      const MIN_ROWS = 2000;
-      const pageSize = 2000; // must match queryInput.limit
+      const MIN_ROWS = 1500;
+      const pageSize = 1000; // must match queryInput.limit
       const current = rowsData.length;
       const needed = Math.max(0, MIN_ROWS - current);
       const toFetch = Math.min(5, Math.ceil(needed / pageSize)); // hard cap
