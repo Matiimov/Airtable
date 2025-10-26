@@ -3123,7 +3123,7 @@ export default function BasePage() {
                     ? viewSidebarLeft
                     : (barsRect?.left ?? 0) + window.scrollX;
                 // Convert page-space left to viewport-space for position: fixed
-                let left = Math.round(sidebarBaseLeftPage - window.scrollX + 280 + 4); // 280 = sidebar width
+                const left = Math.round(sidebarBaseLeftPage - window.scrollX + 280 + 4); // 280 = sidebar width
                 // Clamp to viewport so it never renders off-screen
                 const maxLeft = Math.max(
                   8,

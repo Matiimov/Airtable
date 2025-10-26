@@ -1498,7 +1498,6 @@ export function TableGrid({
   );
 
   const HEADER_HEIGHT = 32;
-  const ROW_HEIGHT = 32;
   const SCROLL_FETCH_THRESHOLD_PCT = 0.4; // 40% from the bottom
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
