@@ -1503,7 +1503,8 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const PREFETCH_REMAINING_ROWS = 400; // Fetch next page when 400 rows remain unscrolled
+  const PAGE_SIZE = 1500; // keep in sync with queryInput.limit
+  const PREFETCH_REMAINING_ROWS = 500; // Fetch next page when 500 rows remain unscrolled
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // Row-based prefetch trigger: fetch when user scrolls past threshold
@@ -1569,6 +1570,37 @@ export function TableGrid({
     const timer = setTimeout(() => void run(), 50);
     return () => clearTimeout(timer);
   }, [activeQuery.isSuccess, activeQuery.data?.pages?.length]);
+
+  // When Page 2 becomes visible, prefetch Page 4 in the background
+  const didPrefetchOnEnterPage2Ref = useRef(false);
+  useEffect(() => {
+    // Reset when context changes
+    didPrefetchOnEnterPage2Ref.current = false;
+  }, [tableId, isSearching]);
+  useEffect(() => {
+    if (!activeQuery.isSuccess) return;
+    const topIndex = virtualItems[0]?.index ?? 0;
+    const currentPageInView = Math.floor(topIndex / PAGE_SIZE) + 1; // 1-based
+    const pagesLoaded = activeQuery.data?.pages?.length ?? 0;
+    if (
+      currentPageInView >= 2 &&
+      !didPrefetchOnEnterPage2Ref.current &&
+      pagesLoaded >= 3 &&
+      hasNextPageRef.current &&
+      !isFetchingNextPageRef.current &&
+      !fetchInProgressRef.current
+    ) {
+      didPrefetchOnEnterPage2Ref.current = true;
+      fetchInProgressRef.current = true;
+      void (async () => {
+        try {
+          await fetchNextPageRef.current?.(); // fetch Page 4
+        } finally {
+          fetchInProgressRef.current = false;
+        }
+      })();
+    }
+  }, [virtualItems, activeQuery.isSuccess, activeQuery.data?.pages?.length]);
 
   if (columnsLoading || rowsLoading) {
     return (
