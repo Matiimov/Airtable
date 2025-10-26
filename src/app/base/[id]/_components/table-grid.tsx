@@ -120,7 +120,7 @@ export function TableGrid({
   const queryInput = useMemo(
     () => ({
       tableId,
-      limit: 500 as const, // Larger page size to reduce request count
+      limit: 2000 as const, // Larger page size to reduce loading states
       ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
       ...(filters && filters.length > 0 ? { filters } : {}),
     }),
@@ -132,7 +132,7 @@ export function TableGrid({
         ? {
             tableId,
             query: trimmedSearch,
-            limit: 500 as const, // Larger page size to reduce request count
+            limit: 2000 as const, // Larger page size to reduce loading states
             ...(sortBy && sortBy.length > 0 ? { sortBy } : {}),
             ...(filters && filters.length > 0 ? { filters } : {}),
           }
@@ -1499,16 +1499,17 @@ export function TableGrid({
 
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
-  const PREFETCH_ROWS = 300; // trigger fetching when this many rows remain
+  const SCROLL_FETCH_THRESHOLD_PCT = 0.4; // 40% from the bottom
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
-  // IntersectionObserver-based fetching when near bottom
+  // IntersectionObserver-based fetching when within 40% of bottom
   useEffect(() => {
     const root = scrollContainerRef.current;
     const target = sentinelRef.current;
     if (!root || !target) return;
 
-    const computeMargin = () => ROW_HEIGHT * PREFETCH_ROWS;
+    // Use viewport-based threshold: when sentinel enters the last 40% of the container
+    const computeMargin = () => Math.round(root.clientHeight * SCROLL_FETCH_THRESHOLD_PCT);
 
     const setup = () => {
       if (!root || !target) return;
@@ -1547,7 +1548,8 @@ export function TableGrid({
   useEffect(() => {
     const root = scrollContainerRef.current;
     if (!root) return;
-    const threshold = () => ROW_HEIGHT * PREFETCH_ROWS;
+    // Fallback scroll listener: fetch when within 40% of viewport height from bottom
+    const threshold = () => Math.round(root.clientHeight * SCROLL_FETCH_THRESHOLD_PCT);
     const handler = () => {
       const distance = root.scrollHeight - root.scrollTop - root.clientHeight;
       if (distance <= threshold()) {
@@ -1566,7 +1568,7 @@ export function TableGrid({
     };
   }, [maybeFetchMore]);
 
-  // After the first page has loaded, prefetch up to 200 rows total, once per table/search toggle
+  // After the first page has loaded, prefetch up to 2000 rows total, once per table/search toggle
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const el = scrollContainerRef.current;
@@ -1576,8 +1578,8 @@ export function TableGrid({
     const run = async () => {
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
-      const MIN_ROWS = 500;
-      const pageSize = 500; // must match queryInput.limit
+      const MIN_ROWS = 2000;
+      const pageSize = 2000; // must match queryInput.limit
       const current = rowsData.length;
       const needed = Math.max(0, MIN_ROWS - current);
       const toFetch = Math.min(5, Math.ceil(needed / pageSize)); // hard cap

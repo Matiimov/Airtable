@@ -1003,7 +1003,7 @@ export default function BasePage() {
                           key={t.id}
                           type="button"
                           onClick={() => setSelectedTableId(t.id)}
-                          className={`relative flex h-8 items-center rounded-tl-lg rounded-tr-none px-3 font-medium focus:outline-none ${
+                          className={`relative flex h-8 items-center rounded-tl-none rounded-tr-none px-3 font-medium focus:outline-none ${
                             active
                               ? `-mb-px ${!isLast ? "-mr-px" : ""} z-10 bg-white text-slate-900 ${isFirst ? "border-t border-r" : "border-x border-t"} border-slate-200 after:absolute after:right-0 after:bottom-[-1px] after:left-0 after:h-px after:bg-white after:content-['']`
                               : "rounded-tl-none rounded-tr-lg text-slate-700 hover:bg-[#e1f2ff] hover:text-slate-900"
@@ -3115,13 +3115,21 @@ export default function BasePage() {
               tabIndex={-1}
               onClick={() => {
                 const barsRect = viewBarRef.current?.getBoundingClientRect();
-                const sidebarRect =
-                  viewSidebarRef.current?.getBoundingClientRect();
-                if (sidebarRect) {
-                  const top = Math.round((barsRect?.bottom ?? 0) + 8);
-                  const left = Math.round(sidebarRect.right + 4);
-                  setCreateGridDialogPos({ top, left });
-                }
+                const top = Math.round((barsRect?.bottom ?? 0) + 8);
+                const dialogWidth = 400; // keep in sync with style below
+                // Anchor to the known sidebar left + width, independent of its transient transform
+                const sidebarBaseLeftPage =
+                  typeof viewSidebarLeft === "number" && viewSidebarLeft !== 0
+                    ? viewSidebarLeft
+                    : (barsRect?.left ?? 0) + window.scrollX;
+                // Convert page-space left to viewport-space for position: fixed
+                let left = Math.round(sidebarBaseLeftPage - window.scrollX + 280 + 4); // 280 = sidebar width
+                // Clamp to viewport so it never renders off-screen
+                const maxLeft = Math.max(
+                  8,
+                  Math.min(left, window.innerWidth - dialogWidth - 8),
+                );
+                setCreateGridDialogPos({ top, left: maxLeft });
                 setNewViewName(
                   `Grid ${(viewsListQuery.data?.length ?? 0) + 1}`,
                 );

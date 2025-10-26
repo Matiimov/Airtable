@@ -23,7 +23,7 @@ export const rowRouter = createTRPCRouter({
       z.object({
         tableId: z.string(),
         cursor: z.string().optional(),
-        limit: z.number().int().min(1).max(500).optional(),
+        limit: z.number().int().min(1).max(2000).optional(),
         sortBy: z
           .array(
             z.object({
@@ -285,7 +285,7 @@ export const rowRouter = createTRPCRouter({
         tableId: z.string(),
         query: z.string().min(1),
         cursor: z.string().optional(),
-        limit: z.number().int().min(1).max(500).optional(),
+        limit: z.number().int().min(1).max(2000).optional(),
         sortBy: z
           .array(
             z.object({
@@ -759,7 +759,7 @@ export const rowRouter = createTRPCRouter({
         generators.set(column.id, gen);
       }
 
-      const batchSize = 5000;
+      const batchSize = 10000;
       let created = 0;
 
       for (let offset = 0; offset < rowCount; offset += batchSize) {
