@@ -101,16 +101,6 @@ export default function BasePage() {
       join?: "and" | "or"; // join with the previous rule (undefined for first)
     }>
   >([]);
-  // Name-based filters so we can remap across tables within the same base
-  const [filterRulesByName, setFilterRulesByName] = useState<
-    Array<{
-      id: string;
-      name: string;
-      op: string;
-      value: string;
-      join?: "and" | "or";
-    }>
-  >([]);
   const [filterFieldMenuOpen, setFilterFieldMenuOpen] = useState<string | null>(
     null,
   );
@@ -309,9 +299,46 @@ export default function BasePage() {
     { tableId: tableId ?? "" },
     { enabled: !!tableId },
   );
+  // Currently selected view within this table
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
   const setHiddenColumnsMutation = api.view.setHiddenColumns.useMutation();
-  const updateConfigMutation = api.view.updateConfig.useMutation();
+  // Track last-saved config to avoid redundant saves while cache is stale
+  const lastSavedConfigStrRef = useRef<string>("");
+  const pendingSaveRef = useRef<
+    | {
+        viewId: string;
+        config: {
+          hiddenColumnIds: string[];
+          filters?: Array<{
+            columnId: string;
+            operator: string;
+            value: string;
+            join?: "and" | "or";
+          }>;
+          sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
+        };
+        configStr: string;
+      }
+    | null
+  >(null);
+  const prevActiveViewIdRef = useRef<string | null>(null);
+  const updateConfigMutation = api.view.updateConfig.useMutation({
+    onSuccess: (_data, variables) => {
+      // Update our last-saved snapshot to match what we just saved
+      const cfg = variables.config;
+      lastSavedConfigStrRef.current = JSON.stringify({
+        hidden: cfg.hiddenColumnIds ?? [],
+        filters: cfg.filters ?? [],
+        sort: cfg.sortBy ?? [],
+      });
+      // Refetch views to get fresh config from server without triggering restore loop
+      void viewsListQuery.refetch();
+    },
+    onError: () => {
+      // Allow retry on next effect run
+      lastSavedConfigStrRef.current = "";
+    },
+  });
   const createViewMutation = api.view.create.useMutation({
     onSuccess: (data) => {
       void viewsListQuery.refetch();
@@ -337,7 +364,7 @@ export default function BasePage() {
     setIsRestoringView(true);
     const config = activeView.config as unknown as {
       hiddenColumnIds?: string[];
-      filters?: Array<{ columnId: string; operator: string; value: string }>;
+      filters?: Array<{ columnId: string; operator: string; value: string; join?: "and" | "or" }>;
       sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
     };
     setHiddenColumnIds(config.hiddenColumnIds ?? []);
@@ -350,14 +377,14 @@ export default function BasePage() {
         columnId: f.columnId,
         op: f.operator,
         value: f.value,
-        join: idx > 0 ? ("and" as const) : undefined,
+        join: f.join,
       }));
       setFilterRules(restoredRules);
     } else {
       setFilterRules([]);
     }
-    setTimeout(() => setIsRestoringView(false), 100);
-  }, [activeView?.id, activeView?.config]);
+    setTimeout(() => setIsRestoringView(false), 300);
+  }, [activeView?.id]);
 
   const persistHiddenColumns = useCallback(
     (next: string[]) => {
@@ -404,14 +431,6 @@ export default function BasePage() {
       if (next.length > 0) {
         const { join: _omit, ...rest } = next[0]!;
         next[0] = rest;
-      }
-      return next;
-    });
-    setFilterRulesByName((prev) => {
-      const next = prev.filter((r) => r.id !== id);
-      if (next.length > 0) {
-        const { join: _omit, ...rest } = next[0]!;
-        next[0] = rest as (typeof next)[number];
       }
       return next;
     });
@@ -516,7 +535,7 @@ export default function BasePage() {
     if (!activeView) return null;
     return activeView.config as unknown as {
       hiddenColumnIds?: string[];
-      filters?: Array<{ columnId: string; operator: string; value: string }>;
+      filters?: Array<{ columnId: string; operator: string; value: string; join?: "and" | "or" }>;
       sortBy?: Array<{ columnId: string; direction: "asc" | "desc" }>;
     };
   }, [activeView?.id, activeView?.config]);
@@ -533,7 +552,7 @@ export default function BasePage() {
 
   // Auto-persist view config when filters, sorts, or hidden columns change
   useEffect(() => {
-    if (!activeViewId || isRestoringView || !columns || !storedConfig) return;
+    if (!activeViewId || isRestoringView || !columns) return;
 
     const currentFilters =
       appliedFilters.length > 0
@@ -541,6 +560,7 @@ export default function BasePage() {
             columnId: f.columnId,
             operator: f.op,
             value: String(f.value ?? ""),
+            ...(f.join ? { join: f.join } : {}),
           }))
         : undefined;
 
@@ -550,18 +570,31 @@ export default function BasePage() {
       sort: sortBy,
     });
 
-    // Only save if config actually changed
-    if (storedConfigStr === currentConfigStr) return;
+    // Skip if we already saved this exact payload
+    if (lastSavedConfigStrRef.current === currentConfigStr) return;
+
+    const payload = {
+      viewId: activeViewId,
+      config: {
+        hiddenColumnIds,
+        filters: currentFilters,
+        sortBy: sortBy.length > 0 ? sortBy : undefined,
+      },
+      configStr: currentConfigStr,
+    } as const;
+
+    // Always stage the latest payload
+    pendingSaveRef.current = payload;
+
+    // If filter editor is open, don't autosave yet; we'll flush on close
+    if (filterOpen) return;
 
     const timer = setTimeout(() => {
-      updateConfigMutation.mutate({
-        viewId: activeViewId,
-        config: {
-          hiddenColumnIds,
-          filters: currentFilters,
-          sortBy: sortBy.length > 0 ? sortBy : undefined,
-        },
-      });
+      // Double-check we haven't saved this already (race protection)
+      if (lastSavedConfigStrRef.current === payload.configStr) return;
+      lastSavedConfigStrRef.current = payload.configStr;
+      updateConfigMutation.mutate({ viewId: payload.viewId, config: payload.config });
+      pendingSaveRef.current = null;
     }, 1000);
 
     return () => clearTimeout(timer);
@@ -570,12 +603,37 @@ export default function BasePage() {
     hiddenColumnIds,
     appliedFilters,
     sortBy,
+    filterOpen,
     isRestoringView,
     columns,
-    storedConfigStr,
-    storedConfig,
     updateConfigMutation,
   ]);
+
+  // Flush any staged save when closing the filter editor
+  useEffect(() => {
+    if (filterOpen) return;
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    // If we haven't just saved this exact payload, send it now
+    if (lastSavedConfigStrRef.current !== pending.configStr) {
+      lastSavedConfigStrRef.current = pending.configStr;
+      updateConfigMutation.mutate({ viewId: pending.viewId, config: pending.config });
+    }
+    pendingSaveRef.current = null;
+  }, [filterOpen, updateConfigMutation]);
+
+  useEffect(() => {
+    const prev = prevActiveViewIdRef.current;
+    if (prev && prev !== activeViewId) {
+      const pending = pendingSaveRef.current;
+      if (pending && pending.viewId === prev) {
+        lastSavedConfigStrRef.current = pending.configStr;
+        updateConfigMutation.mutate({ viewId: pending.viewId, config: pending.config });
+        pendingSaveRef.current = null;
+      }
+    }
+    prevActiveViewIdRef.current = activeViewId ?? null;
+  }, [activeViewId, updateConfigMutation]);
   const activeFilterNames = useMemo(() => {
     if (!columns || columns.length === 0) return [] as string[];
     const byId = new Map(columns.map((c) => [c.id, c.name] as const));
@@ -730,78 +788,6 @@ export default function BasePage() {
     }
   }, [tableId, columns, sortByNames]);
 
-  // Hydrate name-based filters from localStorage per base
-  useEffect(() => {
-    if (!base?.id) return;
-    try {
-      const key = `filtersByName:${base.id}`;
-      const raw = localStorage.getItem(key);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Array<{
-        name: string;
-        op: string;
-        value: string;
-      }>;
-      if (!Array.isArray(parsed)) return;
-      const withIds = parsed.map((r, idx) => ({
-        id: `f-${idx}-${r.name}-${r.op}`,
-        ...r,
-      }));
-      setFilterRulesByName((prev) => {
-        const same =
-          prev.length === withIds.length &&
-          prev.every(
-            (p, i) =>
-              p.name === withIds[i]?.name &&
-              p.op === withIds[i]?.op &&
-              p.value === withIds[i]?.value,
-          );
-        return same ? prev : withIds;
-      });
-    } catch {}
-  }, [base?.id]);
-
-  // Persist name-based filters per base
-  useEffect(() => {
-    if (!base?.id) return;
-    try {
-      const key = `filtersByName:${base.id}`;
-      const lean = filterRulesByName.map(({ name, op, value, join }) => ({
-        name,
-        op,
-        value,
-        join,
-      }));
-      localStorage.setItem(key, JSON.stringify(lean));
-    } catch {}
-  }, [base?.id, filterRulesByName]);
-
-  // Remap name-based filters to current table's column IDs
-  useEffect(() => {
-    if (!columns) return;
-    const nameToId = new Map(columns.map((c) => [c.name, c.id] as const));
-    const mapped = filterRulesByName.map((r) => ({
-      id: r.id,
-      columnId: nameToId.get(r.name) ?? null,
-      op: r.op,
-      value: r.value,
-      join: r.join,
-    }));
-    const same =
-      mapped.length === filterRules.length &&
-      mapped.every((m, i) => {
-        const cur = filterRules[i];
-        return (
-          !!cur &&
-          cur.id === m.id &&
-          cur.columnId === m.columnId &&
-          cur.op === m.op &&
-          cur.value === m.value &&
-          cur.join === m.join
-        );
-      });
-    if (!same) setFilterRules(mapped);
-  }, [columns, filterRulesByName]);
 
   return (
     <main className="flex h-screen overflow-hidden bg-[#f5f7fb] pl-16">
@@ -1612,15 +1598,6 @@ export default function BasePage() {
                         value: "",
                       },
                     ]);
-                    setFilterRulesByName((prev) => [
-                      ...prev,
-                      {
-                        id: newId,
-                        name: first?.name ?? "",
-                        op: defaultOp,
-                        value: "",
-                      },
-                    ]);
                   };
                   return (
                     <div
@@ -1742,19 +1719,6 @@ export default function BasePage() {
                                                             }
                                                           : r,
                                                       ),
-                                                    );
-                                                    setFilterRulesByName(
-                                                      (prev) =>
-                                                        prev.map((r) =>
-                                                          r.id === rule.id
-                                                            ? {
-                                                                ...r,
-                                                                join: joinOpt as
-                                                                  | "and"
-                                                                  | "or",
-                                                              }
-                                                            : r,
-                                                        ),
                                                     );
                                                     setFilterJoinMenuOpen(null);
                                                   }}
@@ -1880,22 +1844,6 @@ export default function BasePage() {
                                                                   : r,
                                                               ),
                                                           );
-                                                          setFilterRulesByName(
-                                                            (prev) =>
-                                                              prev.map((r) =>
-                                                                r.id === rule.id
-                                                                  ? {
-                                                                      ...r,
-                                                                      name: c.name,
-                                                                      op:
-                                                                        c.type ===
-                                                                        "number"
-                                                                          ? "greater than"
-                                                                          : "contains",
-                                                                    }
-                                                                  : r,
-                                                              ),
-                                                          );
                                                           setFilterFieldMenuOpen(
                                                             null,
                                                           );
@@ -1987,17 +1935,6 @@ export default function BasePage() {
                                                               : r,
                                                           ),
                                                         );
-                                                        setFilterRulesByName(
-                                                          (prev) =>
-                                                            prev.map((r) =>
-                                                              r.id === rule.id
-                                                                ? {
-                                                                    ...r,
-                                                                    op: o,
-                                                                  }
-                                                                : r,
-                                                            ),
-                                                        );
                                                         setFilterOpMenuOpen(
                                                           null,
                                                         );
@@ -2024,13 +1961,6 @@ export default function BasePage() {
                                             onChange={(e) => {
                                               const v = e.target.value;
                                               setFilterRules((prev) =>
-                                                prev.map((r) =>
-                                                  r.id === rule.id
-                                                    ? { ...r, value: v }
-                                                    : r,
-                                                ),
-                                              );
-                                              setFilterRulesByName((prev) =>
                                                 prev.map((r) =>
                                                   r.id === rule.id
                                                     ? { ...r, value: v }
@@ -2128,16 +2058,6 @@ export default function BasePage() {
                                     {
                                       id: newId,
                                       columnId: columns[0]?.id ?? null,
-                                      op: defaultOp,
-                                      value: "",
-                                      join: prev.length > 0 ? "and" : undefined,
-                                    },
-                                  ]);
-                                  setFilterRulesByName((prev) => [
-                                    ...prev,
-                                    {
-                                      id: newId,
-                                      name: columns[0]?.name ?? "",
                                       op: defaultOp,
                                       value: "",
                                       join: prev.length > 0 ? "and" : undefined,
@@ -3641,6 +3561,7 @@ export default function BasePage() {
                                 columnId: f.columnId,
                                 operator: f.op,
                                 value: String(f.value ?? ""),
+                                ...(f.join ? { join: f.join } : {}),
                               }))
                             : undefined,
                         sortBy: sortBy.length > 0 ? sortBy : undefined,

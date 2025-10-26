@@ -5,15 +5,24 @@ import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
 const ViewConfigSchema = z.object({
   hiddenColumnIds: z.array(z.string()).default([]),
-  filters: z.array(z.object({
-    columnId: z.string(),
-    operator: z.string(),
-    value: z.string(),
-  })).optional(),
-  sortBy: z.array(z.object({
-    columnId: z.string(),
-    direction: z.enum(["asc", "desc"]),
-  })).optional(),
+  filters: z
+    .array(
+      z.object({
+        columnId: z.string(),
+        operator: z.string(),
+        value: z.string(),
+        join: z.enum(["and", "or"]).optional(),
+      }),
+    )
+    .optional(),
+  sortBy: z
+    .array(
+      z.object({
+        columnId: z.string(),
+        direction: z.enum(["asc", "desc"]),
+      }),
+    )
+    .optional(),
 });
 
 export const viewRouter = createTRPCRouter({
@@ -79,15 +88,23 @@ export const viewRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const view = await ctx.db.view.findFirst({
         where: { id: input.viewId, table: { base: { userId: ctx.session.user.id } } },
-        select: { id: true },
+        select: { id: true, config: true },
       });
       if (!view) {
         throw new TRPCError({ code: "NOT_FOUND", message: "View not found" });
       }
 
+      // Merge hiddenColumnIds into the existing config instead of wiping filters/sorts
+      const parsed = ViewConfigSchema.safeParse(view.config ?? {});
+      const merged = {
+        hiddenColumnIds: input.hiddenColumnIds,
+        filters: parsed.success ? parsed.data.filters : undefined,
+        sortBy: parsed.success ? parsed.data.sortBy : undefined,
+      } satisfies z.infer<typeof ViewConfigSchema>;
+
       const updated = await ctx.db.view.update({
         where: { id: input.viewId },
-        data: { config: { hiddenColumnIds: input.hiddenColumnIds } },
+        data: { config: merged },
       });
       return updated;
     }),
