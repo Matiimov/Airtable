@@ -1504,13 +1504,17 @@ export function TableGrid({
   const HEADER_HEIGHT = 32;
   const ROW_HEIGHT = 32;
   const PAGE_SIZE = 500; // keep in sync with queryInput.limit
-  const PREFETCH_REMAINING_ROWS = 400; // Fetch next page when 400 rows remain unscrolled
+  const PREFETCH_REMAINING_ROWS = 1500; // Fetch when 1500 rows (3 pages) remain - very aggressive
   const ghostAreaTop = HEADER_HEIGHT + rowVirtualizer.getTotalSize();
 
   // Row-based prefetch trigger: fetch when user scrolls past threshold
+  // Also detects fast scrolling and prefetches even more aggressively
   useEffect(() => {
     const root = scrollContainerRef.current;
     if (!root) return;
+
+    let lastScrollTop = root.scrollTop;
+    let lastScrollTime = Date.now();
 
     const checkScrollPosition = () => {
       const scrollTop = root.scrollTop;
@@ -1522,8 +1526,22 @@ export function TableGrid({
       // Convert remaining pixels to approximate row count
       const remainingRows = Math.floor(remaining / ROW_HEIGHT);
       
-      // Fetch when fewer than PREFETCH_REMAINING_ROWS remain
-      if (remainingRows <= PREFETCH_REMAINING_ROWS) {
+      // Detect scroll velocity (pixels per millisecond)
+      const now = Date.now();
+      const timeDelta = now - lastScrollTime;
+      const scrollDelta = Math.abs(scrollTop - lastScrollTop);
+      const velocity = timeDelta > 0 ? scrollDelta / timeDelta : 0;
+      
+      lastScrollTop = scrollTop;
+      lastScrollTime = now;
+      
+      // If scrolling FAST (>1 pixel/ms), use even more aggressive threshold
+      const effectiveThreshold = velocity > 1 
+        ? PREFETCH_REMAINING_ROWS * 2 // Double the threshold when scrolling fast
+        : PREFETCH_REMAINING_ROWS;
+      
+      // Fetch when fewer than threshold rows remain
+      if (remainingRows <= effectiveThreshold) {
         void maybeFetchMore();
       }
     };
@@ -1545,8 +1563,8 @@ export function TableGrid({
 
   // Removed: prewarm is now handled by initial prefetch below
 
-  // Initial load: fetch first page (500 rows), then immediately fetch 5 more pages (2500 rows)
-  // Total buffered: 3000 rows to prevent loading states
+  // Initial load: fetch first page (500 rows), then AGGRESSIVELY fetch 9 more pages (4500 rows)
+  // Total buffered: 5000 rows (10 pages) - should eliminate all loading states
   useEffect(() => {
     if (didInitialTopOffRef.current) return;
     const pages = activeQuery.data?.pages?.length ?? 0;
@@ -1555,9 +1573,9 @@ export function TableGrid({
       if (didInitialTopOffRef.current) return;
       didInitialTopOffRef.current = true;
       
-      // Aggressively prefetch 5 more pages (2500 rows) to buffer ahead
-      // This gives us 3000 total rows: 500 (initial) + 2500 (prefetch)
-      for (let i = 0; i < 5; i++) {
+      // ULTRA AGGRESSIVE: prefetch 9 more pages (4500 rows)
+      // This gives us 5000 total rows: 500 (initial) + 4500 (prefetch)
+      for (let i = 0; i < 9; i++) {
         if (!hasNextPageRef.current) break;
         if (isFetchingNextPageRef.current) break;
         fetchInProgressRef.current = true;
@@ -1573,7 +1591,7 @@ export function TableGrid({
     return () => clearTimeout(timer);
   }, [activeQuery.isSuccess, activeQuery.data?.pages?.length]);
 
-  // Continuous prefetching: whenever we enter a new page, prefetch the next one
+  // Continuous prefetching: whenever we enter a new page, prefetch MULTIPLE pages ahead
   const lastPrefetchedPageRef = useRef(0);
   useEffect(() => {
     // Reset when context changes
@@ -1586,9 +1604,9 @@ export function TableGrid({
     const pagesLoaded = activeQuery.data?.pages?.length ?? 0;
     
     // When we enter a new page that we haven't triggered prefetch for yet
+    // Prefetch 3 pages at once to stay way ahead
     if (
       currentPageInView > lastPrefetchedPageRef.current &&
-      currentPageInView < pagesLoaded - 2 && // Only if we're not already near the end
       hasNextPageRef.current &&
       !isFetchingNextPageRef.current &&
       !fetchInProgressRef.current
@@ -1597,7 +1615,11 @@ export function TableGrid({
       fetchInProgressRef.current = true;
       void (async () => {
         try {
-          await fetchNextPageRef.current?.();
+          // Fetch 3 pages ahead when entering new page
+          for (let i = 0; i < 3; i++) {
+            if (!hasNextPageRef.current) break;
+            await fetchNextPageRef.current?.();
+          }
         } finally {
           fetchInProgressRef.current = false;
         }
