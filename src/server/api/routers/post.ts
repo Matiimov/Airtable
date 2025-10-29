@@ -6,7 +6,9 @@ import {
   publicProcedure,
 } from "@/server/api/trpc";
 
+// Post router
 export const postRouter = createTRPCRouter({
+  // Hello world
   hello: publicProcedure
     .input(z.object({ text: z.string() }))
     .query(({ input }) => {
@@ -15,6 +17,7 @@ export const postRouter = createTRPCRouter({
       };
     }),
 
+  // Create a new post
   create: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
@@ -26,6 +29,7 @@ export const postRouter = createTRPCRouter({
       });
     }),
 
+  // Get the latest post
   getLatest: protectedProcedure.query(async ({ ctx }) => {
     const post = await ctx.db.post.findFirst({
       orderBy: { createdAt: "desc" },
@@ -35,6 +39,7 @@ export const postRouter = createTRPCRouter({
     return post ?? null;
   }),
 
+  // Get the secret message
   getSecretMessage: protectedProcedure.query(() => {
     return "you can now see this secret message!";
   }),

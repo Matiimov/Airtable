@@ -1,9 +1,14 @@
 import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
-import { DEFAULT_COLUMNS, buildEmptyRows } from "@/server/api/lib/default-table";
+import {
+  DEFAULT_COLUMNS,
+  buildEmptyRows,
+} from "@/server/api/lib/default-table";
 
+// Table router
 export const tableRouter = createTRPCRouter({
+  // Gets all tables for the given base, ordered by when they were created
   getByBaseId: protectedProcedure
     .input(z.object({ baseId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -13,13 +18,17 @@ export const tableRouter = createTRPCRouter({
       });
     }),
 
+  // Gets the count of rows for the given table
   getRowCount: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .query(async ({ ctx, input }) => {
-      const count = await ctx.db.row.count({ where: { tableId: input.tableId } });
+      const count = await ctx.db.row.count({
+        where: { tableId: input.tableId },
+      });
       return { count } as const;
     }),
 
+  // Creates a new table with default columns and rows
   create: protectedProcedure
     .input(z.object({ baseId: z.string(), name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {

@@ -3,8 +3,11 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
+// View config zod-schema
 const ViewConfigSchema = z.object({
+  // List of hidden column IDs
   hiddenColumnIds: z.array(z.string()).default([]),
+  // List of filters
   filters: z
     .array(
       z.object({
@@ -15,6 +18,7 @@ const ViewConfigSchema = z.object({
       }),
     )
     .optional(),
+  // List of sort rules
   sortBy: z
     .array(
       z.object({
@@ -26,6 +30,7 @@ const ViewConfigSchema = z.object({
 });
 
 export const viewRouter = createTRPCRouter({
+  // Gets all views for the given table
   listByTableId: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -37,17 +42,23 @@ export const viewRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
       }
 
+      // Fetch all views that belong to the given table.
       const views = await ctx.db.view.findMany({
         where: { tableId: input.tableId },
         orderBy: { createdAt: "asc" },
       });
 
+      // Parse the config using the zod-schema.
       return views.map((view) => {
         const parsed = ViewConfigSchema.safeParse(view.config ?? {});
-        return { ...view, config: parsed.success ? parsed.data : { hiddenColumnIds: [] } };
+        return {
+          ...view,
+          config: parsed.success ? parsed.data : { hiddenColumnIds: [] },
+        };
       });
     }),
 
+  // Gets or creates the default view for the given table
   getOrCreateDefaultByTableId: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -59,15 +70,21 @@ export const viewRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
       }
 
+      // Fetch the default view if it exists.
       const existing = await ctx.db.view.findFirst({
         where: { tableId: input.tableId },
       });
 
+      // If the default view exists, return it.
       if (existing) {
         const parsed = ViewConfigSchema.safeParse(existing.config ?? {});
-        return { ...existing, config: parsed.success ? parsed.data : { hiddenColumnIds: [] } };
+        return {
+          ...existing,
+          config: parsed.success ? parsed.data : { hiddenColumnIds: [] },
+        };
       }
 
+      // If the default view doesn't exist, create it.
       const created = await ctx.db.view.create({
         data: {
           name: "Grid view",
@@ -78,6 +95,7 @@ export const viewRouter = createTRPCRouter({
       return created;
     }),
 
+  // Sets the hidden columns for the given view
   setHiddenColumns: protectedProcedure
     .input(
       z.object({
@@ -87,7 +105,10 @@ export const viewRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const view = await ctx.db.view.findFirst({
-        where: { id: input.viewId, table: { base: { userId: ctx.session.user.id } } },
+        where: {
+          id: input.viewId,
+          table: { base: { userId: ctx.session.user.id } },
+        },
         select: { id: true, config: true },
       });
       if (!view) {
@@ -102,6 +123,7 @@ export const viewRouter = createTRPCRouter({
         sortBy: parsed.success ? parsed.data.sortBy : undefined,
       } satisfies z.infer<typeof ViewConfigSchema>;
 
+      // Update the view with the new config.
       const updated = await ctx.db.view.update({
         where: { id: input.viewId },
         data: { config: merged },
@@ -109,6 +131,7 @@ export const viewRouter = createTRPCRouter({
       return updated;
     }),
 
+  // Updates the config for the given view
   updateConfig: protectedProcedure
     .input(
       z.object({
@@ -118,13 +141,17 @@ export const viewRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const view = await ctx.db.view.findFirst({
-        where: { id: input.viewId, table: { base: { userId: ctx.session.user.id } } },
+        where: {
+          id: input.viewId,
+          table: { base: { userId: ctx.session.user.id } },
+        },
         select: { id: true },
       });
       if (!view) {
         throw new TRPCError({ code: "NOT_FOUND", message: "View not found" });
       }
 
+      // Update the view with the new config.
       const updated = await ctx.db.view.update({
         where: { id: input.viewId },
         data: { config: input.config },
@@ -132,6 +159,7 @@ export const viewRouter = createTRPCRouter({
       return updated;
     }),
 
+  // Creates a new view for the given table
   create: protectedProcedure
     .input(
       z.object({
@@ -149,6 +177,7 @@ export const viewRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
       }
 
+      // Create the view.
       const created = await ctx.db.view.create({
         data: {
           name: input.name,

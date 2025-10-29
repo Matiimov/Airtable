@@ -8,7 +8,9 @@ import {
   buildEmptyRows,
 } from "@/server/api/lib/default-table";
 
+// Base router
 export const baseRouter = createTRPCRouter({
+  // Get all bases for the current user, newest first
   getAll: protectedProcedure.query(async ({ ctx }) => {
     const bases = await ctx.db.base.findMany({
       where: { userId: ctx.session.user.id },
@@ -17,6 +19,7 @@ export const baseRouter = createTRPCRouter({
     return bases;
   }),
 
+  // Create a new base
   create: protectedProcedure
     .input(z.object({ name: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
@@ -27,6 +30,7 @@ export const baseRouter = createTRPCRouter({
           select: { id: true },
         });
 
+        // Check if the user exists
         if (!owner) {
           throw new TRPCError({
             code: "UNAUTHORIZED",
@@ -35,6 +39,7 @@ export const baseRouter = createTRPCRouter({
           });
         }
 
+        // Create a new base
         const base = await tx.base.create({
           data: {
             name: input.name,
@@ -42,6 +47,7 @@ export const baseRouter = createTRPCRouter({
           },
         });
 
+        // Create a default table
         const table = await tx.table.create({
           data: {
             name: "Table 1",
@@ -49,6 +55,7 @@ export const baseRouter = createTRPCRouter({
           },
         });
 
+        // Create default columns
         await tx.column.createMany({
           data: DEFAULT_COLUMNS.map((column) => ({
             ...column,
@@ -56,6 +63,7 @@ export const baseRouter = createTRPCRouter({
           })),
         });
 
+        // Create empty rows
         const emptyRows = buildEmptyRows(table.id, 3);
         await tx.row.createMany({ data: emptyRows });
 
@@ -63,6 +71,7 @@ export const baseRouter = createTRPCRouter({
       });
     }),
 
+  // Get a specific base by ID
   getById: protectedProcedure
     .input(z.object({ id: z.string().cuid() }))
     .query(async ({ ctx, input }) => {
@@ -87,6 +96,7 @@ export const baseRouter = createTRPCRouter({
       return base;
     }),
 
+  // Get the row count for a specific base
   getRowCount: protectedProcedure
     .input(z.object({ id: z.string().cuid() }))
     .query(async ({ ctx, input }) => {
@@ -100,7 +110,7 @@ export const baseRouter = createTRPCRouter({
       return { count };
     }),
 
-  // Bump the opened timestamp for a base when the user views it
+  // Update the opened timestamp for a base when the user views it
   touchOpened: protectedProcedure
     .input(z.object({ id: z.string().cuid() }))
     .mutation(async ({ ctx, input }) => {

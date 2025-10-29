@@ -5,10 +5,14 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 
+// Checks if a given Prisma JSON value is a plain JSON object (not null, not an array, not a primitive).
+// Acts as a type guard so TypeScript knows `value` can be safely treated as Prisma.JsonObject.
 const isJsonObject = (value: Prisma.JsonValue): value is Prisma.JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+// Row router
 export const rowRouter = createTRPCRouter({
+  // Get rows by table ID
   getByTableId: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .query(async ({ ctx, input }) => {
@@ -18,9 +22,14 @@ export const rowRouter = createTRPCRouter({
       });
     }),
 
+  // *****-------------------------------------------------------------------------*****
+  // Optimised fetch for large tables. Supports sorting, filtering, and pagination.
+  // *****-------------------------------------------------------------------------*****
   getByTableIdInfinite: protectedProcedure
     .input(
+      // Creating the schema for validaing object using Zod
       z.object({
+        // Input & Defaults. TableID Required / Rest Optional
         tableId: z.string(),
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(2000).optional(),
@@ -55,36 +64,44 @@ export const rowRouter = createTRPCRouter({
           .optional(),
       }),
     )
+    // The main query handler, taking context and input from the z object above
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
       const limit = input.limit ?? 50; // Aggressive reduction for better performance
 
-      // Resolve column types for sorting/filters to build correct SQL expressions
+      // This figures out which columns are involved in the sort and filter to build correct SQL expressions
       const neededColumnIds = Array.from(
         new Set([
-          ...(input.sortBy?.map((s) => s.columnId) ?? []),
-          ...(input.filters?.map((f) => f.columnId) ?? []),
+          ...(input.sortBy?.map((s) => s.columnId) ?? []), // Gets column IDs used for sorting
+          ...(input.filters?.map((f) => f.columnId) ?? []), // Gets column IDs used for filtering
         ]),
       );
+
+      // This creates a map of column IDs to their types (text or number)
       const typeMap = new Map<string, "text" | "number">();
       if (neededColumnIds.length > 0) {
+        // Fetches the column types from the database
         const cols = await ctx.db.column.findMany({
           where: { id: { in: neededColumnIds } },
           select: { id: true, type: true },
         });
+        // Sets the typeMap with the column types
         for (const c of cols) typeMap.set(c.id, c.type);
       }
 
+      // This is a helper function to generate SQL for a column’s value.
       const colExpr = (colId: string) => {
         const t = typeMap.get(colId) ?? "text";
         if (t === "number") {
-          return Prisma.sql`NULLIF(("data"->>${colId}), '')::double precision`;
+          return Prisma.sql`NULLIF(("data"->>${colId}), '')::double precision`; // Turn "" into NULL for number columns
         }
-        return Prisma.sql`("data"->>${colId})`;
+        return Prisma.sql`("data"->>${colId})`; // For text columns, just return the value
       };
 
+      // This part builds the full SQL condition for all filters.
       const filtersCondition = (() => {
-        if (!input.filters || input.filters.length === 0) return Prisma.empty;
+        if (!input.filters || input.filters.length === 0) return Prisma.empty; // If no filters, return an empty condition
+        // Turns one filter into SQL expression.
         const toClause = (f: (typeof input.filters)[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
@@ -163,6 +180,7 @@ export const rowRouter = createTRPCRouter({
               return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
           }
         };
+        // Runs all filters through toClause / Keeps a track of whether they should be joined by AND or OR
         const parts = input.filters
           .map((f) => ({ join: f.join, clause: toClause(f) }))
           .filter(
@@ -170,6 +188,8 @@ export const rowRouter = createTRPCRouter({
               Boolean(p.clause),
           );
         if (parts.length === 0) return Prisma.empty;
+
+        // Combines all the clauses into a single SQL condition
         let combined = parts[0]!.clause;
         for (let i = 1; i < parts.length; i++) {
           const join = parts[i]!.join ?? "and";
@@ -196,6 +216,7 @@ export const rowRouter = createTRPCRouter({
 
         const orderByClause = Prisma.sql`ORDER BY ${Prisma.join(orderByClauses, ", ")}, "tableId", "id"`;
 
+        // Runs the query with the filters and pagination
         const rows = await ctx.db.$queryRaw<
           Array<{
             id: string;
@@ -214,6 +235,7 @@ export const rowRouter = createTRPCRouter({
           LIMIT ${Prisma.raw(String(limit + 1))}
         `);
 
+        // If we fetched more than needed, save the next item’s id to use as the cursor for the next scroll.
         let nextCursor: string | undefined;
         if (rows.length > limit) {
           const nextItem = rows.pop();
@@ -231,6 +253,7 @@ export const rowRouter = createTRPCRouter({
           );
         }
 
+        // Returns the rows and the next cursor
         return {
           items: rows,
           nextCursor,
@@ -279,11 +302,15 @@ export const rowRouter = createTRPCRouter({
       };
     }),
 
+  // *****-------------------------------------------------------------------------*****
+  // Search rows in a table
+  // *****-------------------------------------------------------------------------*****
   searchRows: protectedProcedure
     .input(
+      // Validate Input
       z.object({
-        tableId: z.string(),
-        query: z.string().min(1),
+        tableId: z.string(), // Required
+        query: z.string().min(1), // Required
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(2000).optional(),
         sortBy: z
@@ -317,6 +344,9 @@ export const rowRouter = createTRPCRouter({
           .optional(),
       }),
     )
+    // The main query handler, taking context and input from the z object above
+    // Starts measuring performance time and sets a default limit (50 if not provided)
+    // Builds a safe search term for ILIKE by escaping % and _ characters
     .query(async ({ ctx, input }) => {
       const startTime = performance.now();
       const limit = input.limit ?? 50; // Aggressive reduction for better performance
@@ -327,21 +357,28 @@ export const rowRouter = createTRPCRouter({
         ? Prisma.sql`AND "id" > ${input.cursor}`
         : Prisma.empty;
 
-      // Resolve column types for sorting/filters
+      // Builds the cursor condition for infinite scroll pagination
       const neededColumnIds = Array.from(
         new Set([
           ...(input.sortBy?.map((s) => s.columnId) ?? []),
           ...(input.filters?.map((f) => f.columnId) ?? []),
         ]),
       );
+
+      // Creates a map of column IDs to their types (text or number)
+      // This is needed for building correct SQL expressions in sorting and filtering
       const typeMap = new Map<string, "text" | "number">();
       if (neededColumnIds.length > 0) {
+        // Fetches the column types from the database
         const cols = await ctx.db.column.findMany({
           where: { id: { in: neededColumnIds } },
           select: { id: true, type: true },
         });
+        // Adds each column ID and its type to the map
         for (const c of cols) typeMap.set(c.id, c.type);
       }
+
+      // Helper function that builds a SQL expression for a given column
       const colExpr = (colId: string) => {
         const t = typeMap.get(colId) ?? "text";
         if (t === "number") {
@@ -349,8 +386,10 @@ export const rowRouter = createTRPCRouter({
         }
         return Prisma.sql`("data"->>${colId})`;
       };
+
+      // Builds the full SQL condition for all filters
       const filtersCondition = (() => {
-        if (!input.filters || input.filters.length === 0) return Prisma.empty;
+        if (!input.filters || input.filters.length === 0) return Prisma.empty; // If there are no filters, returns an empty Prisma fragment
         const toClause = (f: (typeof input.filters)[number]) => {
           const cId = f.columnId;
           const expr = colExpr(cId);
@@ -429,6 +468,8 @@ export const rowRouter = createTRPCRouter({
               return Prisma.sql`("data" ? ${cId}) AND ("data"->>${cId}) <> ''`;
           }
         };
+
+        // Maps all filters into SQL-ready clauses and removes invalid ones
         const parts = input.filters
           .map((f) => ({ join: f.join, clause: toClause(f) }))
           .filter(
@@ -436,6 +477,8 @@ export const rowRouter = createTRPCRouter({
               Boolean(p.clause),
           );
         if (parts.length === 0) return Prisma.empty;
+
+        // Combines all clauses into a single SQL condition
         let combined = parts[0]!.clause;
         for (let i = 1; i < parts.length; i++) {
           const join = parts[i]!.join ?? "and";
@@ -478,6 +521,7 @@ export const rowRouter = createTRPCRouter({
         LIMIT ${Prisma.raw(String(limit + 1))}
       `);
 
+      // If we fetched more than needed, save the next item’s id to use as the cursor for the next scroll.
       let nextCursor: string | undefined;
       if (rows.length > limit) {
         const nextItem = rows.pop();
@@ -664,6 +708,7 @@ export const rowRouter = createTRPCRouter({
       return { count } as const;
     }),
 
+  // Creates an empty row in a table
   createEmptyRow: protectedProcedure
     .input(z.object({ tableId: z.string() }))
     .mutation(async ({ ctx, input }) => {
@@ -675,6 +720,7 @@ export const rowRouter = createTRPCRouter({
       });
     }),
 
+  // Generates a bulk of rows for a table
   generateBulk: protectedProcedure
     .input(
       z.object({
@@ -695,10 +741,12 @@ export const rowRouter = createTRPCRouter({
         },
       });
 
+      // If table doesn't exist, throw an error
       if (!table) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Table not found" });
       }
 
+      // If no columns, return 0 created
       const rowCount = input.rowCount ?? 100_000;
       if (table.columns.length === 0) {
         return { created: 0 };
@@ -787,6 +835,7 @@ export const rowRouter = createTRPCRouter({
       return { created };
     }),
 
+  // Updates a cell in a row
   updateCell: protectedProcedure
     .input(
       z.object({
@@ -818,6 +867,7 @@ export const rowRouter = createTRPCRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Row not found" });
       }
 
+      // fetches one column from the database by its id
       const column = await ctx.db.column.findUnique({
         where: { id: input.columnId },
         select: {
@@ -834,7 +884,7 @@ export const rowRouter = createTRPCRouter({
         });
       }
 
-      // Validate number column types
+      // Ensure that number columns accept numbers only
       if (column.type === "number" && input.value !== null) {
         const numValue =
           typeof input.value === "string"
@@ -848,11 +898,15 @@ export const rowRouter = createTRPCRouter({
         }
       }
 
+      // Update the row data
       const currentData: Prisma.JsonObject = isJsonObject(row.data)
         ? row.data
         : {};
+
+      // Create a new object with the updated value
       const nextData: Prisma.JsonObject = { ...currentData };
 
+      // If the value is null, delete the column from the row
       if (input.value === null) {
         delete nextData[input.columnId];
       } else {
@@ -864,6 +918,7 @@ export const rowRouter = createTRPCRouter({
         }
       }
 
+      // Update the row in the database
       const updatedRow = await ctx.db.row.update({
         where: { id: input.rowId },
         data: {
