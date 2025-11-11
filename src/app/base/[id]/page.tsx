@@ -677,8 +677,8 @@ export default function BasePage() {
   const handleGenerateRows = useCallback(async () => {
     const tId = tableId;
     if (!tId || generateBulk.isPending) return;
-    const TOTAL = 100_000;
-    const CHUNK = 10_000;
+    const TOTAL = 1_000;
+    const CHUNK = 1_000;
     let created = 0;
     try {
       while (created < TOTAL) {
@@ -2795,7 +2795,7 @@ export default function BasePage() {
                       >
                         <path d="M4 10h12M10 4v12" />
                       </svg>
-                      <span>Generate 100k rows</span>
+                      <span>Generate 1k rows</span>
                     </>
                   )}
                 </button>

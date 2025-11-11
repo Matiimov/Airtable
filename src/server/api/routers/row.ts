@@ -725,7 +725,7 @@ export const rowRouter = createTRPCRouter({
     .input(
       z.object({
         tableId: z.string(),
-        rowCount: z.number().int().min(1).max(100_000).optional(),
+        rowCount: z.number().int().min(1).max(1_000).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -747,7 +747,7 @@ export const rowRouter = createTRPCRouter({
       }
 
       // If no columns, return 0 created
-      const rowCount = input.rowCount ?? 100_000;
+      const rowCount = input.rowCount ?? 1_000;
       if (table.columns.length === 0) {
         return { created: 0 };
       }
